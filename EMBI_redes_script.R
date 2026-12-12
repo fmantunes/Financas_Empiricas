@@ -10,6 +10,10 @@
 # não retornos percentuais de preços.
 # Entrada padrão: arquivo EMBI_8-nov-26.xlsx na pasta indicada abaixo.
 # Saídas: subpasta aula4_embi junto à planilha.
+# Figuras 1 e 2 (séries dos spreads e das variações diárias) saem em três painéis:
+# A = América do Sul, B = América Central e do Norte, C = países de alto spread.
+# A seção 11 analisa correlações e spillovers (Diebold e Yilmaz, 2012) dentro de
+# cada grupo e entre os dois grupos; a Figura 8 é a matriz FEVD generalizada.
 # ------------------------------------------------------------
 # 1. Pacotes e parâmetros
 # ------------------------------------------------------------
@@ -44,8 +48,18 @@ bloco_boot  <- 20      # comprimento do bloco (dias)
 B_nulo      <- 1000    # redes nulas (Erdős-Rényi e modelo de configuração)
 janela      <- 250     # janela móvel (~1 ano útil)
 passo       <- 5       # passo da janela móvel (dias)
+# Painel C das Figuras 1 e 2: países de alto spread (ficam fora dos painéis A e B)
+alto_spread  <- c("ARG", "ECU", "VEN", "GTM")
+painel_c_log <- TRUE   # Figura 1, Painel C: eixo vertical em escala logarítmica
+# Spillovers (Diebold e Yilmaz, 2012): VAR(p) nas variações diárias e FEVD generalizada
+var_p       <- NA      # defasagens do VAR; NA = escolher por BIC (amostra completa) até var_p_max
+var_p_max   <- 5
+var_H       <- 10      # horizonte da decomposição da variância do erro de previsão (dias)
+var_p_roll  <- 1       # defasagens nas janelas móveis (janelas curtas não comportam mais)
+B_spill     <- 500     # réplicas do bootstrap em blocos (correlações e spillovers por grupo)
+fora_fig8   <- c("ARG", "VEN")   # países excluídos da Figura 8 (matriz FEVD generalizada)
 modo_teste  <- FALSE
-if (modo_teste) { B_boot <- 50; B_nulo <- 50; passo <- 50 }
+if (modo_teste) { B_boot <- 50; B_nulo <- 50; B_spill <- 50; passo <- 50 }
 
 # Idioma das figuras: "pt" (padrão) ou "en" (arquivos com sufixo _en)
 idioma <- Sys.getenv("AULA_IDIOMA", unset = "pt")
@@ -128,7 +142,8 @@ grupos_en <- c("South America" = "South America", "Central and North America" = 
 traduz_grupo <- function(x) as.character(x)
 tema <- theme_minimal(base_size = 12) + theme(legend.position = "bottom", plot.title = element_text(face = "bold"), strip.text = element_text(size = 10))
 com_grupo <- function(df) df %>% mutate(Grupo = factor(Grupo, levels = names(cores_plot)))
-ordem_paises <- dicionario$Sigla
+ordem_paises <- dicionario$Sigla[order(dicionario$Grupo)]        # países agrupados por sub-região (ordem alfabética dentro do grupo)
+sig_grupo    <- c("South America" = "SA", "Central and North America" = "CNA")   # códigos curtos dos dois grupos
 grupo_int <- as.integer(factor(grupo_de[paises], levels = names(cores_grupo)))
 names(grupo_int) <- paises
 
@@ -145,6 +160,56 @@ per_id  <- cut(datas, breaks = c(as.Date("1900-01-01"), cortes, as.Date("2100-01
                labels = c("P1", "P2", "P3"), right = FALSE)
 selecoes <- list(Completa = rep(TRUE, n_ret), P1 = per_id == "P1", P2 = per_id == "P2", P3 = per_id == "P3")
 
+# Figuras 1 e 2: séries diárias em três painéis. Os países de alto spread (Painel C)
+# não entram nos painéis A e B, para que a escala desses painéis não seja dominada por eles.
+stopifnot(all(alto_spread %in% paises))
+painel_de <- setNames(ifelse(paises %in% alto_spread, "C", ifelse(grupo_de[paises] == "South America", "A", "B")), paises)
+rot_painel <- c(A = tr("Painel A: América do Sul", "Panel A: South America"),
+                B = tr("Painel B: América Central e do Norte", "Panel B: Central and North America"),
+                C = sprintf(tr("Painel C: países de alto spread (%s)", "Panel C: High Spread Countries (%s)"), paste(dicionario$Nome[match(alto_spread, dicionario$Sigla)], collapse = ", ")))
+cat("\nPainéis das Figuras 1 e 2:\n"); print(split(names(painel_de), painel_de))
+# Paleta categórica de 8 matizes (ordem fixa, distinguível em daltonismo); acima de 8 países por painel, repete com linha tracejada
+pal_paises <- c("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
+fmt_num <- function(x) format(x, big.mark = tr(".", ","), decimal.mark = tr(",", "."), scientific = FALSE, trim = TRUE)
+tema_serie <- tema + theme(legend.position = "right", legend.title = element_blank(), panel.grid.minor = element_blank(),
+                           plot.title = element_text(face = "bold", size = 11), plot.subtitle = element_text(size = 9, color = "grey35"))
+niveis_longo <- precos_bal %>% pivot_longer(-Data, names_to = "Pais", values_to = "Spread") %>% mutate(Spread = 100 * Spread, Painel = painel_de[Pais])   # bps
+variacoes_longo <- ret_bal %>% pivot_longer(-Data, names_to = "Pais", values_to = "Variacao") %>% mutate(Painel = painel_de[Pais])
+
+# Figura 1: nível dos spreads (bps); uma linha por país, rótulo no fim da série
+painel_niveis <- function(k) {
+  d <- niveis_longo %>% filter(Painel == k) %>% mutate(Pais = factor(Pais, levels = names(painel_de)[painel_de == k]))
+  n_k <- nlevels(d$Pais); usa_log <- k == "C" && painel_c_log
+  g <- ggplot(d, aes(Data, Spread, color = Pais, linetype = Pais)) + geom_line(linewidth = 0.55) +
+    geom_text_repel(data = d %>% group_by(Pais) %>% slice_max(Data, n = 1) %>% ungroup(), aes(label = Pais), color = "grey20", size = 2.8,
+                    direction = "y", hjust = 0, nudge_x = 25, box.padding = 0.12, force = 2, max.overlaps = Inf, seed = 1,
+                    segment.color = "grey70", segment.size = 0.3, min.segment.length = 0, show.legend = FALSE) +
+    scale_color_manual(values = setNames(rep_len(pal_paises, n_k), levels(d$Pais))) +
+    scale_linetype_manual(values = setNames(c("solid", "dashed", "dotted")[(seq_len(n_k) - 1) %/% length(pal_paises) + 1], levels(d$Pais))) +
+    scale_x_date(expand = expansion(mult = c(0.01, 0.07))) +
+    labs(title = rot_painel[k], subtitle = if (usa_log) tr("Escala logarítmica", "Logarithmic scale") else NULL, x = NULL, y = tr("Spread (bps)", "Spread (bps)")) + tema_serie
+  if (usa_log) g + scale_y_log10(labels = fmt_num) else g + scale_y_continuous(labels = fmt_num)
+}
+g_fig1 <- (painel_niveis("A") / painel_niveis("B") / painel_niveis("C")) +
+  plot_annotation(title = tr("Figura 1: spreads soberanos EMBI (bps)", "Figure 1: EMBI sovereign spreads (bps)"), theme = theme(plot.title = element_text(face = "bold", size = 13)))
+ggsave(fig("fig1_spreads_niveis"), g_fig1, width = 11, height = 12, dpi = 150, bg = "white")
+
+# Figura 2: variações diárias dos spreads (bps); um quadro por país. Eixo vertical comum nos
+# painéis A e B (volatilidades comparáveis) e livre no Painel C (ordens de grandeza diferentes).
+painel_variacoes <- function(k, ncol_k = 4) {
+  d <- variacoes_longo %>% filter(Painel == k) %>% mutate(Pais = factor(Pais, levels = names(painel_de)[painel_de == k]))
+  ggplot(d, aes(Data, Variacao)) + geom_hline(yintercept = 0, color = "grey75", linewidth = 0.3) + geom_line(color = pal_paises[1], linewidth = 0.3) +
+    facet_wrap(~ Pais, ncol = ncol_k, scales = if (k == "C") "free_y" else "fixed") +
+    scale_y_continuous(labels = fmt_num) +
+    labs(title = rot_painel[k], subtitle = if (k == "C") tr("Eixo vertical próprio de cada país", "Each country on its own vertical axis") else tr("Eixo vertical comum", "Common vertical axis"),
+         x = NULL, y = tr("Variação diária (bps)", "Daily change (bps)")) + tema_serie + theme(axis.text.x = element_text(size = 7))
+}
+linhas_painel <- sapply(c("A", "B", "C"), function(k) ceiling(sum(painel_de == k) / 4))
+g_fig2 <- (painel_variacoes("A") / painel_variacoes("B") / painel_variacoes("C")) + plot_layout(heights = linhas_painel) +
+  plot_annotation(title = tr("Figura 2: variações diárias dos spreads EMBI (bps)", "Figure 2: daily changes in EMBI spreads (bps)"), theme = theme(plot.title = element_text(face = "bold", size = 13)))
+ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 12, height = 2.3 * sum(linhas_painel) + 1.5, dpi = 150, bg = "white")
+
+# Exclui de todas as redes os países cuja série não varia (desvio-padrão zero)
 # em ao menos um período e informa quais foram removidos.
 constantes_por_periodo <- lapply(names(selecoes), function(k) {
   s <- selecoes[[k]]
@@ -208,7 +273,7 @@ g_heat <- ggplot(cor_longa, aes(Bj, Bi, fill = Rho)) + geom_tile(color = "white"
   geom_text(aes(label = sprintf("%.2f", Rho)), size = 2.2) +
   scale_fill_gradient(low = "#fdf2e9", high = "#c0392b", limits = c(min(C_full[lower.tri(C_full)]), 1), name = expression(rho)) +
   labs(title = tr("Correlação das variações diárias dos spreads (bps), países soberanos (amostra completa)", "Correlation of daily spread changes (bps), sovereign countries (full sample)"),
-       subtitle = tr("Ordem: América do Sul, América Central, Caribe, América do Norte", "Order: South America, Central America, Caribbean, North America"), x = NULL, y = NULL) +
+       subtitle = tr("Ordem: América do Sul; América Central e do Norte", "Order: South America; Central and North America"), x = NULL, y = NULL) +
   tema + theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1, size = 9,
                                           color = cores_grupo[grupo_de[ordem_paises]]),
                axis.text.y = element_text(size = 9, color = cores_grupo[grupo_de[rev(ordem_paises)]]), legend.position = "right")
@@ -576,9 +641,9 @@ plot(ggm_full$g, layout = lay_ggm[match(V(ggm_full$g)$name, V(ga)$name), ], vert
      edge.width = 0.8 + 10 * E(ggm_full$g)$weight, edge.color = adjustcolor("grey40", 0.6),
      mark.groups = grupos_com, mark.col = adjustcolor(rep_len(c("#aed6f1", "#f9e79f", "#abebc6", "#f5b7b1", "#d7bde2", "#fad7a0", "#d5dbdb"), length(grupos_com)), 0.35),
      mark.border = NA,
-     main = sprintf(tr("Comunidades de Louvain na rede de correlações parciais: %d comunidades, Q = %.3f\npartição por sub-região (4 grupos): Q = %.3f; NMI entre as duas partições = %.2f",
-                       "Louvain communities in the partial-correlation network: %d communities, Q = %.3f\ngeographic sub-region partition (4 groups): Q = %.3f; NMI between the two partitions = %.2f"),
-                   com_ggm_full$resumo$k, com_ggm_full$resumo$Q, com_ggm_full$resumo$Q_inst, com_ggm_full$resumo$NMI), cex.main = 1)
+     main = sprintf(tr("Comunidades de Louvain na rede de correlações parciais: %d comunidades, Q = %.3f\npartição por sub-região (%d grupos): Q = %.3f; NMI entre as duas partições = %.2f",
+                       "Louvain communities in the partial-correlation network: %d communities, Q = %.3f\ngeographic sub-region partition (%d groups): Q = %.3f; NMI between the two partitions = %.2f"),
+                   com_ggm_full$resumo$k, com_ggm_full$resumo$Q, length(unique(grupo_de)), com_ggm_full$resumo$Q_inst, com_ggm_full$resumo$NMI), cex.main = 1)
 legenda_grupos()
 dev.off()
 
@@ -767,8 +832,8 @@ for (i in seq_along(fins)) {
                       Intra_MST = prop_intra(arv), Dens_market = edge_density(rede_limiar(g, theta)), Arestas_GGM = ggm$n_pos, Intra_GGM = prop_intra(ggm$g),
                       Pcor_media = ggm$pcor_media, Arestas_pc_fixo = ggm$n_fixo,
                       Central = names(which.max(btw + 1e-6 * deg)), Grau_max = max(deg),
-                      PC1_SouthAmerica = mean(v1[grupo_de[paises] == "South America"]) / max(v1), PC1_CentralAmerica = mean(v1[grupo_de[paises] == "Central America"]) / max(v1),
-                      PC1_Caribbean = mean(v1[grupo_de[paises] == "Caribbean"]) / max(v1), PC1_NorthAmerica = mean(v1[grupo_de[paises] == "North America"]) / max(v1))
+                      PC1_SouthAmerica = mean(v1[grupo_de[paises] == "South America"]) / max(v1),
+                      PC1_CentralNorthAmerica = mean(v1[grupo_de[paises] == "Central and North America"]) / max(v1))
   arestas_ant <- ar; arestas_roll[[i]] <- ar
 }
 roll <- bind_rows(roll)
@@ -778,7 +843,7 @@ roll_resumo <- roll %>% mutate(Periodo = as.character(cut(Data, breaks = c(as.Da
                                   Rho_intra = mean(Rho_intra), Rho_inter = mean(Rho_inter),
                                   L_min = min(L), Data_L_min = Data[which.min(L)], L_medio = mean(L), Sobrev_media = mean(Sobrev, na.rm = TRUE), Sobrev_ano_media = mean(Sobrev_ano, na.rm = TRUE),
                                   Intra_MST = mean(Intra_MST), Dens_market = mean(Dens_market), Arestas_GGM = mean(Arestas_GGM), Pcor_media = mean(Pcor_media),
-                                  PC1_SouthAmerica = mean(PC1_SouthAmerica), PC1_CentralAmerica = mean(PC1_CentralAmerica), PC1_Caribbean = mean(PC1_Caribbean), PC1_NorthAmerica = mean(PC1_NorthAmerica), .groups = "drop")
+                                  PC1_SouthAmerica = mean(PC1_SouthAmerica), PC1_CentralNorthAmerica = mean(PC1_CentralNorthAmerica), .groups = "drop")
 cat("\nJanelas móveis por período:\n"); print(as.data.frame(roll_resumo %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
 centro_freq <- roll %>% count(Central, sort = TRUE) %>% mutate(Prop = n / sum(n))
 cat("\nVértice central da MST (frequência nas janelas):\n"); print(as.data.frame(centro_freq %>% mutate(Prop = round(Prop, 3))))
@@ -800,9 +865,9 @@ g_roll <- ggplot(roll_longo, aes(Data, Valor)) + geom_line(color = "#1b4f72") +
 ggsave(fig("rolling_redes"), g_roll, width = 14, height = 6.8, dpi = 150, bg = "white")
 
 # Figura: centralidade de autovetor média por grupo em janelas
-pc_grp <- roll %>% select(Data, PC1_SouthAmerica, PC1_CentralAmerica, PC1_Caribbean, PC1_NorthAmerica) %>%
+pc_grp <- roll %>% select(Data, PC1_SouthAmerica, PC1_CentralNorthAmerica) %>%
   pivot_longer(-Data, names_to = "Grupo", values_to = "PC1") %>%
-  mutate(Grupo = factor(traduz_grupo(c(PC1_SouthAmerica = "South America", PC1_CentralAmerica = "Central America", PC1_Caribbean = "Caribbean", PC1_NorthAmerica = "North America")[Grupo]), levels = names(cores_plot)))
+  mutate(Grupo = factor(c(PC1_SouthAmerica = "South America", PC1_CentralNorthAmerica = "Central and North America")[Grupo], levels = names(cores_plot)))
 g_pcg <- ggplot(pc_grp, aes(Data, PC1, color = Grupo)) + geom_line(linewidth = 0.9) + geom_vline(xintercept = cortes, linetype = "dashed", color = "grey40") +
   scale_color_manual(values = cores_plot) +
   labs(title = tr("Centralidade de autovetor média por grupo (janelas de 250 dias)", "Mean eigenvector centrality by group (250-day windows)"), x = NULL, y = tr("Carga média normalizada", "Mean normalised loading")) + tema
@@ -860,10 +925,239 @@ cat(sprintf("Confiabilidade das arestas da MST: correlação entre bootstrap em 
             cor(colMeans(boot_full$arestas)[arestas_de(mst_full)], colMeans(boot_iid$arestas)[arestas_de(mst_full)])))
 
 # ------------------------------------------------------------
-# 11. Exportação
+# 11. Correlação e spillovers dentro de cada grupo e entre os dois grupos
+# ------------------------------------------------------------
+# Correlação: média das correlações (e das correlações parciais) entre pares de países do mesmo
+# grupo (SA-SA, CNA-CNA) e de grupos diferentes (SA-CNA).
+# Spillovers (Diebold e Yilmaz, 2012): VAR(p) nas variações diárias dos spreads e decomposição
+# generalizada da variância do erro de previsão H dias à frente (Pesaran e Shin, 1998), que não
+# depende da ordenação das variáveis. theta_ij = % da variância do erro de previsão do país i
+# atribuída a choques no país j (linhas somam 100). O índice total é a média, entre países, da
+# parcela que vem dos outros; ele se decompõe exatamente em quatro blocos:
+#   SA->SA e CNA->CNA (intragrupo, sem o próprio país), SA->CNA e CNA->SA (entre grupos).
+# Como os grupos têm tamanhos diferentes, reporta-se também a média por par (i recebe de j).
+cat("\n========== CORRELAÇÃO E SPILLOVERS: INTRAGRUPO E ENTRE GRUPOS ==========\n")
+stopifnot(all(grupo_de[paises] %in% names(sig_grupo)))
+sg <- setNames(sig_grupo[grupo_de[paises]], paises)                    # "SA" ou "CNA" por país
+cat("Grupos: SA =", paste(names(sg)[sg == "SA"], collapse = ", "), "| CNA =", paste(names(sg)[sg == "CNA"], collapse = ", "), "\n")
+
+# --- Funções: VAR por MQO, FEVD generalizada e estatísticas por bloco ---
+var_dados <- function(Y, p) {                                           # Y_t e regressores [1, Y_{t-1}, ..., Y_{t-p}]
+  n <- nrow(Y)
+  list(Yt = Y[(p + 1):n, , drop = FALSE], X = cbind(1, do.call(cbind, lapply(seq_len(p), function(l) Y[(p + 1 - l):(n - l), , drop = FALSE]))))
+}
+var_mqo <- function(Yt, X, p) {
+  k <- ncol(Yt); B <- solve(crossprod(X), crossprod(X, Yt)); U <- Yt - X %*% B
+  list(A = lapply(seq_len(p), function(l) t(B[1 + (l - 1) * k + seq_len(k), , drop = FALSE])),   # A_l[i, j]: efeito de y_{j,t-l} sobre y_{i,t}
+       Sigma = crossprod(U) / (nrow(Yt) - ncol(X)), U = U)
+}
+var_bic <- function(Y, pmax) sapply(seq_len(pmax), function(p) {         # mesma amostra efetiva para todas as defasagens
+  d <- var_dados(Y[(pmax - p + 1):nrow(Y), , drop = FALSE], p); f <- var_mqo(d$Yt, d$X, p); Tn <- nrow(d$Yt)
+  as.numeric(determinant(crossprod(f$U) / Tn)$modulus) + log(Tn) * ncol(d$X) * ncol(Y) / Tn
+})
+raiz_max <- function(A) {                                                # maior módulo das raízes da matriz companheira (< 1: VAR estável)
+  k <- nrow(A[[1]]); p <- length(A); Comp <- matrix(0, k * p, k * p); Comp[seq_len(k), ] <- do.call(cbind, A)
+  if (p > 1) Comp[(k + 1):(k * p), seq_len(k * (p - 1))] <- diag(k * (p - 1))
+  max(Mod(eigen(Comp, only.values = TRUE)$values))
+}
+gfevd <- function(A, Sigma, H = var_H) {
+  k <- nrow(Sigma); p <- length(A)
+  Psi <- vector("list", H); Psi[[1]] <- diag(k)                          # Psi[[h]] = coeficiente MA de ordem h - 1
+  if (H > 1) for (h in 2:H) { M <- matrix(0, k, k); for (l in seq_len(min(p, h - 1))) M <- M + A[[l]] %*% Psi[[h - l]]; Psi[[h]] <- M }
+  num <- matrix(0, k, k); den <- numeric(k)
+  for (h in seq_len(H)) { PS <- Psi[[h]] %*% Sigma; num <- num + PS^2; den <- den + rowSums(PS * Psi[[h]]) }
+  Th <- sweep(num, 2, diag(Sigma), "/") / den                           # theta_ij = sigma_jj^-1 sum_h (e_i' Psi_h Sigma e_j)^2 / sum_h e_i' Psi_h Sigma Psi_h' e_i
+  Th <- 100 * Th / rowSums(Th)                                           # normalização por linha (Diebold e Yilmaz, 2012)
+  dimnames(Th) <- dimnames(Sigma); Th
+}
+fevd_de <- function(Y, p, H = var_H) { d <- var_dados(Y, p); f <- var_mqo(d$Yt, d$X, p); Th <- gfevd(f$A, f$Sigma, H); attr(Th, "raiz") <- raiz_max(f$A); Th }
+tabela_dy <- function(Th) {                                              # tabela de conectividade por país
+  proprio <- diag(Th); g <- sg[rownames(Th)]; mesmo <- outer(g, g, "=="); fora <- Th; diag(fora) <- 0
+  tibble(Pais = rownames(Th), Grupo = grupo_de[rownames(Th)], Proprio = proprio,
+         De_outros = rowSums(fora), Para_outros = colSums(fora), Liquido = colSums(fora) - rowSums(fora),
+         De_mesmo_grupo = rowSums(fora * mesmo), De_outro_grupo = rowSums(fora * !mesmo),
+         Para_mesmo_grupo = colSums(fora * mesmo), Para_outro_grupo = colSums(fora * !mesmo))
+}
+# Estatísticas por bloco. Nomes "X>Y": choques originados em X recebidos por Y.
+#   C_ = contribuição ao índice total (soma do bloco / N; os quatro C_ somam o índice total)
+#   P_ = média por par (theta_ij médio com i em Y, j em X, i != j); não depende do tamanho dos grupos
+spill_stat <- function(Th) {
+  g <- sg[rownames(Th)]; N <- nrow(Th); fora <- Th; diag(fora) <- NA
+  bloco <- function(de, para) fora[g == para, g == de, drop = FALSE]
+  C <- c("C_SA>SA" = sum(bloco("SA", "SA"), na.rm = TRUE), "C_CNA>CNA" = sum(bloco("CNA", "CNA"), na.rm = TRUE),
+         "C_SA>CNA" = sum(bloco("SA", "CNA")), "C_CNA>SA" = sum(bloco("CNA", "SA"))) / N
+  P <- c("P_SA>SA" = mean(bloco("SA", "SA"), na.rm = TRUE), "P_CNA>CNA" = mean(bloco("CNA", "CNA"), na.rm = TRUE),
+         "P_SA>CNA" = mean(bloco("SA", "CNA")), "P_CNA>SA" = mean(bloco("CNA", "SA")))
+  intra <- outer(g, g, "=="); diag(intra) <- NA
+  c(Total = sum(C), C, P, Liq_C = unname(C["C_SA>CNA"] - C["C_CNA>SA"]), Liq_P = unname(P["P_SA>CNA"] - P["P_CNA>SA"]),
+    Intra_menos_entre = mean(fora[which(intra)]) - mean(fora[which(!intra)]))
+}
+cor_stat <- function(C) {                                                # correlação e correlação parcial médias por bloco
+  g <- sg[rownames(C)]; lt <- lower.tri(C); P <- pcor_de(C)
+  m <- function(M, a, b) mean(M[lt & ((outer(g, g, function(x, y) x == a & y == b)) | (outer(g, g, function(x, y) x == b & y == a)))])
+  r <- c(Rho_SA = m(C, "SA", "SA"), Rho_CNA = m(C, "CNA", "CNA"), Rho_entre = m(C, "SA", "CNA"),
+         Pc_SA = m(P, "SA", "SA"), Pc_CNA = m(P, "CNA", "CNA"), Pc_entre = m(P, "SA", "CNA"))
+  c(r, Dif_SA = unname(r["Rho_SA"] - r["Rho_entre"]), Dif_CNA = unname(r["Rho_CNA"] - r["Rho_entre"]), Dif_SA_CNA = unname(r["Rho_SA"] - r["Rho_CNA"]))
+}
+# Bootstrap em blocos sobre as tuplas (y_t, y_{t-1}, ..., y_{t-p}): cada réplica reestima correlações, VAR e FEVD
+boot_grupos <- function(Y, p, B = B_spill, b = bloco_boot) {
+  d <- var_dados(Y, p); Tn <- nrow(d$Yt)
+  t(replicate(B, { ix <- idx_bloco(Tn, b); f <- var_mqo(d$Yt[ix, , drop = FALSE], d$X[ix, , drop = FALSE], p)
+                   c(cor_stat(cor(d$Yt[ix, , drop = FALSE])), spill_stat(gfevd(f$A, f$Sigma))) }))
+}
+
+# --- Escolha da defasagem e estimação (amostra completa e três períodos) ---
+bic <- var_bic(R_all, var_p_max)
+p_var <- if (is.na(var_p)) which.min(bic) else var_p
+cat(sprintf("VAR: BIC por defasagem (1 a %d): %s | p usado = %d | horizonte H = %d dias\n", var_p_max, paste(round(bic, 3), collapse = ", "), p_var, var_H))
+fevd <- lapply(selecoes, function(s) fevd_de(R_all[s, , drop = FALSE], p_var))
+cat("Maior raiz do VAR por amostra (estável se < 1):", paste(sprintf("%s %.3f", names(fevd), sapply(fevd, attr, "raiz")), collapse = " | "), "\n")
+dy_full <- tabela_dy(fevd$Completa)
+cat(sprintf("\nÍndice total de spillover (amostra completa): %.1f%%\n", mean(dy_full$De_outros)))
+cat("Conectividade por país (%, amostra completa; Liquido = Para_outros - De_outros):\n")
+print(as.data.frame(dy_full %>% arrange(desc(Liquido)) %>% mutate(across(where(is.numeric), ~ round(.x, 1)))))
+
+# Estimativas pontuais e intervalos de 95% (bootstrap em blocos) por amostra
+cat(sprintf("\nBootstrap em blocos das estatísticas por grupo (B = %d, bloco = %d dias)...\n", B_spill, bloco_boot))
+set.seed(4321)
+grupos_est <- bind_rows(lapply(names(selecoes), function(k) {
+  Y <- R_all[selecoes[[k]], , drop = FALSE]; d <- var_dados(Y, p_var)
+  obs <- c(cor_stat(cor(d$Yt)), spill_stat(fevd[[k]])); bt <- boot_grupos(Y, p_var)
+  tibble(Amostra = k, Medida = names(obs), Estimativa = unname(obs), IC_inf = apply(bt, 2, quantile, 0.025), IC_sup = apply(bt, 2, quantile, 0.975),
+         P_boot_positivo = colMeans(bt > 0))
+}))
+tab_grupos <- function(medidas) grupos_est %>% filter(Medida %in% medidas) %>%
+  mutate(Valor = sprintf("%.3f [%.3f; %.3f]", Estimativa, IC_inf, IC_sup), Medida = factor(Medida, levels = medidas)) %>%
+  select(Amostra, Medida, Valor) %>% pivot_wider(names_from = Amostra, values_from = Valor) %>% arrange(Medida) %>% as.data.frame()
+cat("\nCorrelação média por bloco [IC 95%]: Rho = correlação, Pc = correlação parcial; Dif = diferenças (intra - entre; SA - CNA):\n")
+print(tab_grupos(c("Rho_SA", "Rho_CNA", "Rho_entre", "Dif_SA", "Dif_CNA", "Dif_SA_CNA", "Pc_SA", "Pc_CNA", "Pc_entre")))
+cat("\nSpillover por bloco, % [IC 95%]: C = contribuição ao índice total; P = média por par; X>Y = de X para Y; Liq = (SA>CNA) - (CNA>SA):\n")
+print(tab_grupos(c("Total", "C_SA>SA", "C_CNA>CNA", "C_SA>CNA", "C_CNA>SA", "Liq_C", "P_SA>SA", "P_CNA>CNA", "P_SA>CNA", "P_CNA>SA", "Liq_P", "Intra_menos_entre")))
+# Arestas diretas (rede de correlações parciais, FDR) por bloco: quantas das ligações possíveis são significativas
+arestas_bloco <- bind_rows(lapply(names(selecoes), function(k) {
+  gk <- rede_parcial(correlacoes[[k]], sum(selecoes[[k]])); lt <- lower.tri(gk$sig); pos <- gk$sig & gk$P > 0
+  par <- outer(sg, sg, function(x, y) ifelse(x == y, x, "Entre"))
+  tibble(Amostra = k, Bloco = c("SA", "CNA", "Entre")) %>% rowwise() %>%
+    mutate(Pares = sum(lt & par == Bloco), Arestas = sum(pos[lt & par == Bloco]), Densidade = Arestas / Pares) %>% ungroup()
+}))
+cat("\nArestas positivas significativas na rede de correlações parciais, por bloco:\n")
+print(as.data.frame(arestas_bloco %>% mutate(Densidade = round(Densidade, 3))))
+
+# Robustez: sistema sem os países excluídos da Figura 8 e sem os países de alto spread
+sens_spill <- bind_rows(lapply(list(Todos = character(0), Sem_fig8 = fora_fig8, Sem_alto_spread = alto_spread), function(fora) {
+  mant <- setdiff(paises, fora); Th <- fevd_de(R_all[, mant, drop = FALSE], p_var)
+  as_tibble(as.list(c(N = length(mant), spill_stat(Th), cor_stat(cor(R_all[, mant]))[c("Rho_SA", "Rho_CNA", "Rho_entre")])))
+}), .id = "Sistema")
+cat("\nRobustez das estatísticas por grupo à exclusão de países (amostra completa):\n")
+print(as.data.frame(sens_spill %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
+
+# --- Janelas móveis: correlação e spillover por bloco ---
+roll_grp <- bind_rows(lapply(seq_along(fins), function(i) {
+  Rw <- R_all[(fins[i] - janela + 1):fins[i], , drop = FALSE]
+  as_tibble(as.list(c(cor_stat(cor(Rw)), spill_stat(fevd_de(Rw, var_p_roll))))) %>% mutate(Data = datas[fins[i]], .before = 1)
+}))
+roll_grp_resumo <- roll_grp %>% mutate(Periodo = as.character(cut(Data, breaks = c(as.Date("1900-01-01"), cortes, as.Date("2100-01-01")), labels = periodos, right = FALSE))) %>%
+  group_by(Periodo) %>% summarise(Janelas = n(), across(c(Rho_SA, Rho_CNA, Rho_entre, Total, starts_with("P_"), Liq_P), mean), .groups = "drop")
+cat(sprintf("\nJanelas móveis (%d dias, VAR(%d)): médias por período\n", janela, var_p_roll)); print(as.data.frame(roll_grp_resumo %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
+cat(sprintf("Índice total de spillover em janela: máximo %.1f%% em %s; mínimo %.1f%% em %s\n", max(roll_grp$Total), format(roll_grp$Data[which.max(roll_grp$Total)]),
+            min(roll_grp$Total), format(roll_grp$Data[which.min(roll_grp$Total)])))
+
+# --- Figura 8: matriz FEVD generalizada (sem os países em fora_fig8, que saem do sistema estimado) ---
+# Linha i, coluna j: % da variância do erro de previsão de i devida a choques em j. A diagonal (parcela própria)
+# fica em cinza para que a escala de cor mostre os spillovers. Margens: DE outros, PARA outros e líquido.
+fig_fevd <- function(Th, titulo, subtitulo) {
+  nm <- ordem_paises[ordem_paises %in% rownames(Th)]; Th <- Th[nm, nm]; tb <- tabela_dy(Th)
+  r_de <- tr("DE outros", "FROM others"); r_para <- tr("PARA outros", "TO others"); r_liq <- tr("Líquido", "Net")
+  cel <- as.data.frame(as.table(Th), stringsAsFactors = FALSE) %>% setNames(c("Lin", "Col", "Valor")) %>% mutate(Tipo = ifelse(Lin == Col, "diag", "fora"))
+  marg <- bind_rows(tibble(Lin = tb$Pais, Col = r_de, Valor = tb$De_outros), tibble(Lin = r_para, Col = tb$Pais, Valor = tb$Para_outros),
+                    tibble(Lin = r_liq, Col = tb$Pais, Valor = tb$Liquido), tibble(Lin = r_para, Col = r_de, Valor = mean(tb$De_outros))) %>% mutate(Tipo = "marg")
+  cel <- bind_rows(cel, marg) %>% mutate(Rot = ifelse(Tipo == "marg" & Lin == r_liq, sprintf("%+.1f", Valor), sprintf("%.1f", Valor)))
+  lim <- max(cel$Valor[cel$Tipo == "fora"]); k <- length(nm); n1 <- sum(sg[nm] == sg[nm][1])    # n1 = países do primeiro grupo
+  ord_x <- c(nm, r_de); ord_y <- c(r_liq, r_para, rev(nm))                                      # eixo y de baixo para cima
+  ggplot(cel, aes(Col, Lin)) +
+    geom_tile(data = cel %>% filter(Tipo == "fora"), aes(fill = Valor), color = "white", linewidth = 0.6) +
+    geom_tile(data = cel %>% filter(Tipo == "diag"), fill = "grey88", color = "white", linewidth = 0.6) +
+    geom_tile(data = cel %>% filter(Tipo == "marg"), fill = "grey96", color = "white", linewidth = 0.6) +
+    geom_text(aes(label = Rot, color = Tipo == "fora" & Valor > 0.6 * lim, fontface = ifelse(Tipo == "marg", "bold", "plain")), size = 2.9, show.legend = FALSE) +
+    annotate("segment", x = n1 + 0.5, xend = n1 + 0.5, y = 2.5, yend = k + 2.5, color = "grey25", linewidth = 0.5) +
+    annotate("segment", x = 0.5, xend = k + 0.5, y = k - n1 + 2.5, yend = k - n1 + 2.5, color = "grey25", linewidth = 0.5) +
+    scale_fill_gradient(low = "#eaf3fe", high = "#0e3d7e", limits = c(0, lim), name = tr("% da variância", "% of variance")) +
+    scale_color_manual(values = c(`TRUE` = "white", `FALSE` = "grey15")) + scale_x_discrete(limits = ord_x, position = "top") + scale_y_discrete(limits = ord_y) +
+    labs(title = titulo, subtitle = subtitulo, x = tr("Origem do choque (país j)", "Source of the shock (country j)"), y = tr("País que recebe (i)", "Receiving country (i)")) +
+    tema + theme(panel.grid = element_blank(), legend.position = "right", plot.subtitle = element_text(size = 9, color = "grey35"),
+                 axis.text.x.top = element_text(size = 9, face = "bold", color = c(cores_grupo[grupo_de[nm]], "grey15")),
+                 axis.text.y = element_text(size = 9, face = "bold", color = c("grey15", "grey15", rev(cores_grupo[grupo_de[nm]]))))
+}
+sub_fevd <- function(Th, extra = "") sprintf(tr("VAR(%d), horizonte de %d dias; índice total de spillover = %.1f%%%s\nCor do rótulo = grupo; linhas pretas separam os grupos; diagonal em cinza = parcela própria",
+                                                "VAR(%d), %d-day horizon; total spillover index = %.1f%%%s\nLabel colour = group; black lines separate the groups; grey diagonal = own share"),
+                                             p_var, var_H, mean(100 - diag(Th)), extra)
+mant8 <- setdiff(paises, fora_fig8)
+fevd_fig8 <- fevd_de(R_all[, mant8, drop = FALSE], p_var)
+g_fig8 <- fig_fevd(fevd_fig8, tr("Figura 8: matriz FEVD generalizada", "Figure 8: Generalized FEVD Matrix"),
+                   sub_fevd(fevd_fig8, if (length(fora_fig8) > 0) sprintf(tr("; sistema sem %s", "; system without %s"), paste(fora_fig8, collapse = tr(" e ", " and "))) else ""))
+ggsave(fig("fig8_fevd_heatmap"), g_fig8, width = 12, height = 8.5, dpi = 150, bg = "white")
+# Mesma matriz com todos os países (base das tabelas por grupo)
+ggsave(fig("fevd_heatmap_todos"), fig_fevd(fevd$Completa, tr("Matriz FEVD generalizada, todos os países", "Generalized FEVD Matrix, all countries"), sub_fevd(fevd$Completa)),
+       width = 13, height = 9, dpi = 150, bg = "white")
+
+# --- Figura: spillover por país, separado em intragrupo e entre grupos ---
+cores_dir <- c(intra = "grey45", entre = "#8e44ad"); rot_dir <- c(intra = tr("Mesmo grupo", "Same group"), entre = tr("Outro grupo", "Other group"))
+dir_longo <- dy_full %>% select(Pais, Grupo, Para_mesmo_grupo, Para_outro_grupo, De_mesmo_grupo, De_outro_grupo) %>%
+  pivot_longer(-c(Pais, Grupo), names_to = "Nome", values_to = "Valor") %>%
+  mutate(Sentido = factor(ifelse(grepl("^Para", Nome), tr("Transmitido a outros (PARA)", "Transmitted to others (TO)"), tr("Recebido de outros (DE)", "Received from others (FROM)")),
+                          levels = c(tr("Transmitido a outros (PARA)", "Transmitted to others (TO)"), tr("Recebido de outros (DE)", "Received from others (FROM)"))),
+         Destino = factor(ifelse(grepl("mesmo", Nome), "intra", "entre"), levels = c("entre", "intra")),
+         Pais = factor(Pais, levels = dy_full$Pais[order(dy_full$Liquido)]))
+cor_eixo <- cores_grupo[grupo_de[levels(dir_longo$Pais)]]
+g_sp1 <- ggplot(dir_longo, aes(Valor, Pais, fill = Destino)) + geom_col(width = 0.7, color = "white", linewidth = 0.4) + facet_wrap(~ Sentido) +
+  scale_fill_manual(values = cores_dir, labels = rot_dir, breaks = c("intra", "entre"), name = NULL) +
+  labs(title = tr("Spillover por país: dentro do grupo e entre grupos", "Spillover by country: within and between groups"),
+       subtitle = tr("% da variância do erro de previsão; cor do rótulo = grupo do país", "% of forecast-error variance; label colour = the country's group"), x = NULL, y = NULL) +
+  tema + theme(axis.text.y = element_text(face = "bold", color = cor_eixo), panel.grid.major.y = element_blank())
+g_sp2 <- ggplot(com_grupo(dy_full %>% mutate(Pais = factor(Pais, levels = levels(dir_longo$Pais)))), aes(Liquido, Pais, fill = Grupo)) +
+  geom_col(width = 0.7) + geom_vline(xintercept = 0, color = "grey40", linewidth = 0.3) + scale_fill_manual(values = cores_plot, name = NULL) +
+  labs(title = tr("Spillover líquido (PARA - DE)", "Net spillover (TO - FROM)"), subtitle = tr("positivo = transmissor líquido", "positive = net transmitter"), x = NULL, y = NULL) +
+  tema + theme(axis.text.y = element_text(face = "bold", color = cor_eixo), panel.grid.major.y = element_blank())
+ggsave(fig("spillover_paises"), g_sp1 + g_sp2 + plot_layout(widths = c(2, 1)), width = 14, height = 6.8, dpi = 150, bg = "white")
+
+# --- Figura: correlação e spillover por bloco, por amostra, com IC de 95% ---
+cores_bloco <- c(SA = unname(cores_grupo["South America"]), CNA = unname(cores_grupo["Central and North America"]), Entre = "grey35", "SA>CNA" = "#8e44ad", "CNA>SA" = "#f2a600")
+formas_bloco <- c(SA = 16, CNA = 15, Entre = 4, "SA>CNA" = 17, "CNA>SA" = 18)
+rot_bloco <- c(SA = tr("Dentro de SA", "Within SA"), CNA = tr("Dentro de CNA", "Within CNA"), Entre = tr("Entre SA e CNA", "Between SA and CNA"),
+               "SA>CNA" = tr("De SA para CNA", "From SA to CNA"), "CNA>SA" = tr("De CNA para SA", "From CNA to SA"))
+mapa_bloco <- c(Rho_SA = "SA", Rho_CNA = "CNA", Rho_entre = "Entre", Pc_SA = "SA", Pc_CNA = "CNA", Pc_entre = "Entre", "P_SA>SA" = "SA", "P_CNA>CNA" = "CNA", "P_SA>CNA" = "SA>CNA", "P_CNA>SA" = "CNA>SA")
+paineis_bloco <- c(Rho = tr("Correlação média", "Mean correlation"), Pc = tr("Correlação parcial média", "Mean partial correlation"), P = tr("Spillover médio por par (% da variância)", "Mean pairwise spillover (% of variance)"))
+bloco_df <- grupos_est %>% filter(Medida %in% names(mapa_bloco)) %>%
+  mutate(Bloco = factor(mapa_bloco[Medida], levels = names(cores_bloco)), Painel = factor(paineis_bloco[sub("_.*$", "", Medida)], levels = paineis_bloco),
+         Amostra = factor(rot_per[Amostra], levels = rot_per))
+g_bloco <- ggplot(bloco_df, aes(Amostra, Estimativa, color = Bloco, shape = Bloco)) +
+  geom_pointrange(aes(ymin = IC_inf, ymax = IC_sup), position = position_dodge(width = 0.55), size = 0.55, linewidth = 0.6) +
+  facet_wrap(~ Painel, scales = "free_y") + scale_color_manual(values = cores_bloco, labels = rot_bloco, name = NULL) + scale_shape_manual(values = formas_bloco, labels = rot_bloco, name = NULL) +
+  labs(title = tr("Correlação e spillover dentro de cada grupo e entre os grupos", "Correlation and spillover within each group and between the groups"),
+       subtitle = sprintf(tr("SA = América do Sul, CNA = América Central e do Norte; barras = IC de 95%% (bootstrap em blocos, B = %d)", "SA = South America, CNA = Central and North America; bars = 95%% CI (block bootstrap, B = %d)"), B_spill),
+       x = NULL, y = NULL) + scale_x_discrete(labels = function(x) sub(" ", "\n", x)) + tema + theme(panel.grid.major.x = element_blank())
+ggsave(fig("blocos_grupos"), g_bloco, width = 14, height = 6, dpi = 150, bg = "white")
+
+# --- Figura: correlação e spillover por bloco em janelas móveis ---
+roll_bloco <- roll_grp %>% select(Data, Rho_SA, Rho_CNA, Rho_entre, starts_with("P_"), Total) %>% pivot_longer(-Data, names_to = "Medida", values_to = "Valor") %>%
+  mutate(Bloco = factor(ifelse(Medida == "Total", "Total", mapa_bloco[Medida]), levels = c(names(cores_bloco), "Total")),
+         Painel = factor(ifelse(Medida == "Total", tr("Índice total de spillover (%)", "Total spillover index (%)"), paineis_bloco[sub("_.*$", "", Medida)]),
+                         levels = c(paineis_bloco[c("Rho", "P")], tr("Índice total de spillover (%)", "Total spillover index (%)"))))
+g_roll_grp <- ggplot(roll_bloco, aes(Data, Valor, color = Bloco)) + geom_line(linewidth = 0.6) + geom_vline(xintercept = cortes, linetype = "dashed", color = "grey40") +
+  facet_wrap(~ Painel, scales = "free_y", ncol = 1) + scale_color_manual(values = c(cores_bloco, Total = "grey20"), labels = c(rot_bloco, Total = tr("Índice total", "Total index")), name = NULL) +
+  labs(title = sprintf(tr("Correlação e spillover por bloco em janelas móveis de %d dias (passo %d, VAR(%d)); linhas: 01/2020 e 01/2022",
+                          "Correlation and spillover by block in %d-day rolling windows (step %d, VAR(%d)); lines: Jan 2020 and Jan 2022"), janela, passo, var_p_roll), x = NULL, y = NULL) + tema
+ggsave(fig("rolling_grupos"), g_roll_grp, width = 12, height = 10, dpi = 150, bg = "white")
+
+# ------------------------------------------------------------
+# 12. Exportação
 # ------------------------------------------------------------
 cat("\n========== EXPORTAÇÃO ==========\n")
 w <- function(df, nome) write.csv(df, file.path(dir_out, nome), row.names = FALSE)
+w(dy_full, "spillover_paises.csv"); w(grupos_est, "grupos_correlacao_spillover.csv"); w(arestas_bloco, "grupos_arestas_parcial.csv")
+w(sens_spill, "spillover_sensibilidade_paises.csv"); w(roll_grp, "rolling_grupos.csv"); w(roll_grp_resumo, "rolling_grupos_resumo.csv")
+w(data.frame(Recebe = rownames(fevd$Completa), round(fevd$Completa, 4), check.names = FALSE), "fevd_todos.csv")
+w(data.frame(Recebe = rownames(fevd_fig8), round(fevd_fig8, 4), check.names = FALSE), "fevd_fig8.csv")
 w(descr_per, "descritivas_periodos.csv"); w(blocos_cor, "blocos_correlacao.csv")
 w(med_completa, "medidas_completo.csv"); w(med_mst_full, "medidas_mst.csv"); w(med_ggm_full, "medidas_parcial.csv"); w(med_mg, "medidas_market.csv")
 w(katz_ggm_full, "katz_parcial.csv"); w(kpp_ggm_full, "kpp_parcial.csv"); w(com_ggm_full$resumo %>% mutate(Rede = "Correlacoes parciais"), "comunidades_resumo.csv")
