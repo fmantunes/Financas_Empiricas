@@ -1256,9 +1256,18 @@ ggsave(fig("rolling_grupos"), g_roll_grp, width = 12, height = 10, dpi = 150, bg
 # partial-correlation network, section 5) the better-rated or the worse-rated ones?
 # Ratings: S&P Global long-term foreign-currency sovereign rating in force on the date in each column header
 # (here the last day of each period; the last column is the rating at the end of the sample).
-# THE WORKBOOK HAS NO RATINGS: this table was typed in by hand and must be checked against your own source
-# (S&P, Bloomberg) before the results are used. Edit it freely: column headers must be dates (yyyy-mm-dd), and
-# each period uses the column closest to its last day. Countries without a row are left out of this section.
+# THE WORKBOOK HAS NO RATINGS: the table is typed into the script. It was checked on 2026-12-12 against the S&P
+# rating histories published by Trading Economics (tradingeconomics.com/<country>/rating) and countryeconomy.com
+# (countryeconomy.com/ratings/<country>). Trading Economics confirms 39 of the 40 cells; countryeconomy agrees
+# wherever its history reaches back to the date (for most countries it starts around 2010), with one exception.
+#   DOM 2009-06-30 (B): both histories start on 2011-06-13 with the upgrade to B+. The value comes from EMTA's
+#                       chronology (emta.org/markets/markets-a-g/dominican-republic): S&P cut the rating from
+#                       B+ to B on 2008-12-23 and raised it from B to B+ on 2011-06-13.
+#   ECU 2026-12-03 (B): Trading Economics has B since 2026-08-13; countryeconomy still showed B- (last entry
+#                       2025-08-20) on the day of the check.
+# Ecuador left selective default (SD since 2008-12-15) only on 2009-06-15, two weeks before the first date.
+# Edit the table freely: column headers must be dates (yyyy-mm-dd), and each period uses the column closest to
+# its last day. Countries without a row are left out of this section.
 # Score: AAA = 22, AA+ = 21, ..., BBB- = 13 (lowest investment grade), BB+ = 12, ..., CCC- = 4, CC = 3, C = 2,
 # SD or D = 1 (higher = better credit). For the full sample the score is the mean of the period scores weighted
 # by the number of days in each period. The association is measured on ranks (Spearman rho and Kendall tau-b);
@@ -1321,7 +1330,7 @@ rating_cor <- bind_rows(lapply(names(samples), function(k) {
   tibble(Sample = k, Label = unname(period_labels[k]), N = nrow(d), Rho_rating = a[["rho"]], P_rating = a[["p"]], Tau_rating = a[["tau"]],
          Rho_spread = b[["rho"]], P_spread = b[["p"]], Tau_spread = b[["tau"]])
 }))
-cat("\nS&P long-term foreign-currency rating used in each period (typed-in table: check it against your source):\n")
+cat("\nS&P long-term foreign-currency rating used in each period (typed-in table, checked against Trading Economics, countryeconomy and EMTA on 2026-12-12):\n")
 print(data.frame(Country = rated, grade_per, check.names = FALSE, row.names = NULL))
 cat("\nIntercentrality and credit quality by country, full sample (Rating_score = days-weighted mean of the period scores; rank 1 = most central / best rated / highest spread):\n")
 print(as.data.frame(rating_country %>% filter(Sample == "Full") %>% arrange(IC_rank) %>% select(-Sample, -Rating) %>% mutate(across(where(is.numeric), ~ round(.x, 2)))))
@@ -1342,7 +1351,7 @@ g_rating <- ggplot(rating_df, aes(Rating_score, IC_rank, color = Group)) + geom_
   labs(title = "Intercentrality rank and sovereign credit rating",
        subtitle = "Intercentrality (Ballester et al., 2006) in the partial-correlation network of each sample; rank correlation with a permutation p-value",
        x = "S&P long-term foreign-currency rating at the end of the period (full sample: days-weighted mean of the periods)", y = "Intercentrality rank (1 = most central)",
-       caption = "Ratings typed into the script (section 12), not read from the workbook") +
+       caption = "Ratings typed into the script (section 12) and checked against the S&P histories on Trading Economics, countryeconomy and EMTA (12 Dec 2026)") +
   base_theme + theme(panel.grid.minor = element_blank(), plot.subtitle = element_text(size = 9, color = "grey35"), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
 ggsave(fig("intercentrality_rating"), g_rating, width = 3.3 * min(5, length(samples)) + 0.5, height = if (length(samples) > 5) 9 else 5.4, dpi = 150, bg = "white")
 
