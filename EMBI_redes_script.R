@@ -3,8 +3,9 @@
 # Correlações, árvore geradora mínima (MST), centralidades,
 # comunidades, inferência bootstrap e dinâmica temporal
 # ============================================================
-# Dados: séries diárias EMBI para 17 países latino-americanos.
-# Os índices compostos Global e Latin são excluídos da rede
+# Dados: séries diárias EMBI de países latino-americanos. Entram na análise os países
+# do dicionário (seção 2) que existirem na planilha; os ausentes são informados e ignorados.
+# Os índices compostos Global e Latin (e o VIX) são excluídos da rede
 # para evitar misturar agregados com seus próprios países componentes.
 # A análise usa variações diárias dos spreads em pontos-base (bps),
 # não retornos percentuais de preços.
@@ -103,7 +104,16 @@ dicionario <- tribble(
   "Venezuela",             "VEN",  "Venezuela",                  "South America"
 )
 dicionario$Grupo <- factor(dicionario$Grupo, levels = c("South America", "Central and North America"))
-stopifnot("Data" %in% names(dados_brutos), all(dicionario$Codigo %in% names(dados_brutos)))
+# Usa os países do dicionário presentes na planilha; os ausentes são listados e ficam fora da análise.
+stopifnot("Data" %in% names(dados_brutos))
+ausentes <- setdiff(dicionario$Codigo, names(dados_brutos))
+cat("Colunas da planilha fora da análise:", paste(setdiff(names(dados_brutos), c("Data", dicionario$Codigo)), collapse = ", "), "\n")
+if (length(ausentes) > 0) {
+  cat("Países do dicionário ausentes da planilha (ignorados):", paste(ausentes, collapse = ", "), "\n")
+  dicionario <- dicionario[dicionario$Codigo %in% names(dados_brutos), ]
+}
+if (nrow(dicionario) < 3) stop("A planilha tem menos de três países do dicionário. Colunas encontradas: ", paste(names(dados_brutos), collapse = ", "), call. = FALSE)
+if (length(unique(dicionario$Grupo)) < 2) stop("A análise por grupo exige países nos dois grupos (South America e Central and North America).", call. = FALSE)
 dados <- dados_brutos %>%
   select(Data, all_of(dicionario$Codigo)) %>%
   mutate(across(-Data, as.numeric)) %>%
@@ -162,7 +172,8 @@ selecoes <- list(Completa = rep(TRUE, n_ret), P1 = per_id == "P1", P2 = per_id =
 
 # Figuras 1 e 2: séries diárias em três painéis. Os países de alto spread (Painel C)
 # não entram nos painéis A e B, para que a escala desses painéis não seja dominada por eles.
-stopifnot(all(alto_spread %in% paises))
+if (!all(alto_spread %in% paises)) cat("Países de alto spread ausentes da planilha (ignorados):", paste(setdiff(alto_spread, paises), collapse = ", "), "\n")
+alto_spread <- intersect(alto_spread, paises)
 painel_de <- setNames(ifelse(paises %in% alto_spread, "C", ifelse(grupo_de[paises] == "South America", "A", "B")), paises)
 rot_painel <- c(A = tr("Painel A: América do Sul", "Panel A: South America"),
                 B = tr("Painel B: América Central e do Norte", "Panel B: Central and North America"),
@@ -190,9 +201,10 @@ painel_niveis <- function(k) {
     labs(title = rot_painel[k], subtitle = if (usa_log) tr("Escala logarítmica", "Logarithmic scale") else NULL, x = NULL, y = tr("Spread (bps)", "Spread (bps)")) + tema_serie
   if (usa_log) g + scale_y_log10(labels = fmt_num) else g + scale_y_continuous(labels = fmt_num)
 }
-g_fig1 <- (painel_niveis("A") / painel_niveis("B") / painel_niveis("C")) +
+paineis_ok <- c("A", "B", "C")[c("A", "B", "C") %in% painel_de]            # painéis com ao menos um país
+g_fig1 <- wrap_plots(lapply(paineis_ok, painel_niveis), ncol = 1) +
   plot_annotation(title = tr("Figura 1: spreads soberanos EMBI (bps)", "Figure 1: EMBI sovereign spreads (bps)"), theme = theme(plot.title = element_text(face = "bold", size = 13)))
-ggsave(fig("fig1_spreads_niveis"), g_fig1, width = 11, height = 12, dpi = 150, bg = "white")
+ggsave(fig("fig1_spreads_niveis"), g_fig1, width = 11, height = 4 * length(paineis_ok), dpi = 150, bg = "white")
 
 # Figura 2: variações diárias dos spreads (bps); um quadro por país. Eixo vertical comum nos
 # painéis A e B (volatilidades comparáveis) e livre no Painel C (ordens de grandeza diferentes).
@@ -204,8 +216,8 @@ painel_variacoes <- function(k, ncol_k = 4) {
     labs(title = rot_painel[k], subtitle = if (k == "C") tr("Eixo vertical próprio de cada país", "Each country on its own vertical axis") else tr("Eixo vertical comum", "Common vertical axis"),
          x = NULL, y = tr("Variação diária (bps)", "Daily change (bps)")) + tema_serie + theme(axis.text.x = element_text(size = 7))
 }
-linhas_painel <- sapply(c("A", "B", "C"), function(k) ceiling(sum(painel_de == k) / 4))
-g_fig2 <- (painel_variacoes("A") / painel_variacoes("B") / painel_variacoes("C")) + plot_layout(heights = linhas_painel) +
+linhas_painel <- sapply(paineis_ok, function(k) ceiling(sum(painel_de == k) / 4))
+g_fig2 <- wrap_plots(lapply(paineis_ok, painel_variacoes), ncol = 1, heights = linhas_painel) +
   plot_annotation(title = tr("Figura 2: variações diárias dos spreads EMBI (bps)", "Figure 2: daily changes in EMBI spreads (bps)"), theme = theme(plot.title = element_text(face = "bold", size = 13)))
 ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 12, height = 2.3 * sum(linhas_painel) + 1.5, dpi = 150, bg = "white")
 
@@ -660,8 +672,8 @@ ranks_longo <- ranks_full %>% select(Pais, Grupo, Rank_medio, starts_with("r_"))
 g_rank <- ggplot(ranks_longo, aes(Medida, Pais, fill = Posto)) + geom_tile(color = "white") +
   geom_text(aes(label = Posto), size = 3) +
   scale_fill_viridis_c(direction = -1, option = "C", name = tr("Posto (1 = mais central)", "Rank (1 = most central)")) +
-  labs(title = tr("Postos dos 17 países em 12 medidas de rede (amostra completa; paises ordenados pelo posto médio)",
-                  "Ranks of 17 sovereign spreads in 12 network measures (full sample; countries ordered by mean rank)"), x = NULL, y = NULL) +
+  labs(title = sprintf(tr("Postos dos %d países em 12 medidas de rede (amostra completa; países ordenados pelo posto médio)",
+                          "Ranks of %d sovereign spreads in 12 network measures (full sample; countries ordered by mean rank)"), nb), x = NULL, y = NULL) +
   tema + theme(axis.text.x = element_text(angle = 35, hjust = 1, size = 9), axis.text.y = element_text(color = cores_grupo[grupo_de[rev(ranks_full$Pais)]], face = "bold"))
 ggsave(fig("ranking_medidas"), g_rank, width = 11, height = 7.5, dpi = 150, bg = "white")
 
@@ -1091,6 +1103,7 @@ fig_fevd <- function(Th, titulo, subtitulo) {
 sub_fevd <- function(Th, extra = "") sprintf(tr("VAR(%d), horizonte de %d dias; índice total de spillover = %.1f%%%s\nCor do rótulo = grupo; linhas pretas separam os grupos; diagonal em cinza = parcela própria",
                                                 "VAR(%d), %d-day horizon; total spillover index = %.1f%%%s\nLabel colour = group; black lines separate the groups; grey diagonal = own share"),
                                              p_var, var_H, mean(100 - diag(Th)), extra)
+fora_fig8 <- intersect(fora_fig8, paises)                               # só os que existem na planilha
 mant8 <- setdiff(paises, fora_fig8)
 fevd_fig8 <- fevd_de(R_all[, mant8, drop = FALSE], p_var)
 g_fig8 <- fig_fevd(fevd_fig8, tr("Figura 8: matriz FEVD generalizada", "Figure 8: Generalized FEVD Matrix"),
