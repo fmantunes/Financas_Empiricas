@@ -40,7 +40,7 @@ suppressPackageStartupMessages({
 set.seed(123)
 t_start <- Sys.time()
 
-input_file  <- "D:/fabio/teste/Financas_Empiricas/EMBIGD_VIX.xlsx"
+input_file  <- "D:/fabio/teste/Financas_Empiricas/EMBIGD_VIX_2026-dez-10.xlsx"
 out_dir  <- file.path(dirname(input_file), "resultados_EMBIGD_VIX")
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 
