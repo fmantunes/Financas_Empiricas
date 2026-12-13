@@ -5,10 +5,8 @@
 # ============================================================
 # Data: daily EMBI series for Latin American countries. The analysis uses the countries in the
 # dictionary (section 2) that exist in the workbook; missing ones are reported and ignored.
-# The composite indices Global and Latin (and the VIX) are not nodes of the network, so that aggregates are
-# not mixed with their own member countries. The VIX and the Global composite are used as global controls
-# (see "Global controls" in section 1): exogenous variables in the VAR and regressors that are partialled out
-# of the daily changes before every correlation. The Latin composite is not used.
+# The composite indices Global and Latin (and the VIX) are left out of the network
+# so that aggregates are not mixed with their own member countries.
 # The analysis uses daily changes in the spreads. The main specification (transformation = "log") uses daily
 # log changes, 100 * [ln S_t - ln S_(t-1)], in percent; the robustness specification (transformation = "bps")
 # uses daily first differences in basis points. Neither is a percentage price return.
@@ -18,7 +16,7 @@
 # America, C = high-spread countries. Figure 2 (daily changes) shows all countries together.
 # Section 11 analyses correlations and spillovers (Diebold and Yilmaz, 2012) within
 # each group and between the two groups; Figure 8 is the generalized FEVD matrix.
-# The spillover VAR controls for global risk with the daily changes in the VIX and in the Global composite (exogenous).
+# The spillover VAR controls for global risk with the daily change in the VIX (exogenous).
 # The 2007-2009 global financial crisis (GFC) and the COVID-19 crisis are periods of their own;
 # both are shaded and labelled ("GFC", "COVID") in every figure with a time axis.
 # Section 12 relates the countries' intercentrality ranking to their S&P sovereign credit rating, using the
@@ -56,27 +54,9 @@ drop_dates        <- as.Date(character(0))
 if (nzchar(Sys.getenv("EMBI_EXCLUDE")))    exclude_countries <- strsplit(Sys.getenv("EMBI_EXCLUDE"), ",")[[1]]
 if (nzchar(Sys.getenv("EMBI_DROP_DATES"))) drop_dates <- as.Date(strsplit(Sys.getenv("EMBI_DROP_DATES"), ",")[[1]])
 stopifnot(transformation %in% c("log", "bps"), !anyNA(drop_dates))
-# Global controls: the daily change in the VIX (points) and the daily change in the EMBIGD Global composite (same
-# transformation as the country spreads). EMBI_CONTROLS = "VIX,Global" (default), "VIX", "Global" or "none".
-#  - In the VAR they enter every equation as exogenous variables, on day t and at the p lags.
-#  - When control_networks is TRUE (EMBI_CONTROL_NETWORKS = "1", default) they are also partialled out of the daily
-#    changes before every correlation (full sample, periods, rolling windows, bootstrap replications): within each
-#    sample every country's change is regressed on a constant and the same-day controls and the residuals are used.
-#    Networks, centralities and key players are then those of the co-movement that the controls do not explain.
-#    EMBI_CONTROL_NETWORKS = "0" keeps the correlations of the raw changes (controls only in the VAR).
-# Caveat: the Global composite contains the countries of this sample, so part of what it removes is their own movement,
-# and its level has discontinuities of its own (index composition events).
-controls_req     <- setdiff(trimws(strsplit(Sys.getenv("EMBI_CONTROLS", "VIX,Global"), ",")[[1]]), c("", "none"))
-stopifnot(all(controls_req %in% c("VIX", "Global")))
-control_networks <- Sys.getenv("EMBI_CONTROL_NETWORKS", "1") != "0"
-vix_control      <- "VIX" %in% controls_req
-global_control   <- "Global" %in% controls_req
-# Output folder: resultados_EMBIGD_VIX (bps) or resultados_EMBIGD_VIX_log (log changes), then a tag for the control set
-# (_ctrlVG = VIX and Global, _ctrlV = VIX, _ctrlG = Global, _noctrl = none; _rawnet when the networks use the raw changes), then out_suffix.
+# Output folder: resultados_EMBIGD_VIX for bps (as before) and resultados_EMBIGD_VIX_log for log changes; out_suffix names a variant
 out_suffix <- Sys.getenv("EMBI_OUT_SUFFIX", "")
-ctrl_tag <- paste0(if (length(controls_req) == 0) "_noctrl" else paste0("_ctrl", if (vix_control) "V" else "", if (global_control) "G" else ""),
-                   if (length(controls_req) > 0 && !control_networks) "_rawnet" else "")
-out_dir  <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", ctrl_tag, out_suffix))
+out_dir  <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", out_suffix))
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 chg_unit  <- if (transformation == "log") "log changes, %" else "bps"            # unit of the daily changes, for labels
 chg_label <- if (transformation == "log") "Daily log change (%)" else "Daily change (bps)"
@@ -107,8 +87,8 @@ var_p_max     <- 5
 var_H         <- 10      # horizon of the forecast-error variance decomposition (days)
 var_p_roll    <- 1       # lags in the rolling windows (short windows cannot take more)
 B_spill       <- 500     # block-bootstrap replications (correlations and spillovers by group)
-vix_column    <- "VIX"      # name of the VIX column in the workbook (global control; see the switches above)
-global_column <- "Global"   # name of the EMBIGD Global composite column in the workbook (global control)
+vix_control   <- TRUE    # controls for global risk in the VAR: daily change in the VIX, contemporaneous and lagged, as an exogenous variable
+vix_column    <- "VIX"   # name of the VIX column in the workbook
 fig8_exclude  <- c("VEN")   # countries left out of Figure 8 (generalized FEVD matrix); character(0) = none
 B_perm        <- 20000   # permutations for the p-values of the rank correlations with credit ratings (section 12)
 ratings_file  <- file.path(dirname(input_file), "sp_ratings_history.csv")   # full S&P rating history (section 12), kept in the repository next to this script
@@ -205,14 +185,6 @@ if (has_vix) {
   vix_level <- vx$VIX[match(panel_data$Date, vx$Date)]
   cat(sprintf("VIX: %d of the %d dates kept had no quote and took the last observed value\n", n_vix_missing, nrow(panel_data)))
 }
-# EMBIGD Global composite (global control): level on the dates kept. No value is filled in or removed.
-has_global <- global_control && global_column %in% names(raw_data)
-if (global_control && !has_global) stop("Column ", global_column, " not found in the workbook; set EMBI_CONTROLS to drop the Global control.", call. = FALSE)
-if (has_global) {
-  global_level <- as.numeric(raw_data[[global_column]])[match(panel_data$Date, raw_data$Date)]
-  if (anyNA(global_level) || any(global_level <= 0)) stop("The Global composite has missing or non-positive values on the dates kept.", call. = FALSE)
-  cat(sprintf("Global composite: %d dates; unchanged from the previous date kept on %d of them\n", length(global_level), sum(diff(global_level) == 0)))
-}
 
 rename_cols <- function(df) {
   cols <- names(df)[-1]
@@ -245,28 +217,17 @@ if (transformation == "log" && any(as.matrix(spread_levels[, -1]) <= 0)) stop("L
 change_of <- function(x) if (transformation == "log") 100 * c(NA_real_, diff(log(x))) else 100 * c(NA_real_, diff(x))
 spread_changes <- spread_levels %>% mutate(across(-Date, change_of)) %>% slice(-1)
 vix_change <- if (has_vix) diff(vix_level) else NULL                    # daily change in the VIX (points), on the dates of the daily changes
-global_change <- if (has_global) change_of(global_level)[-1] else NULL  # daily change in the Global composite, same transformation as the countries
 # Robustness: remove the daily changes of the dates in drop_dates (the levels, and so the neighbouring changes, are untouched)
 if (length(drop_dates) > 0) {
   hit <- spread_changes$Date %in% drop_dates
   cat(sprintf("Daily changes removed (drop_dates): %d of the %d dates requested are in the sample: %s\n", sum(hit), length(drop_dates), paste(format(spread_changes$Date[hit]), collapse = ", ")))
-  spread_changes <- spread_changes[!hit, ]; if (has_vix) vix_change <- vix_change[!hit]; if (has_global) global_change <- global_change[!hit]
+  spread_changes <- spread_changes[!hit, ]; if (has_vix) vix_change <- vix_change[!hit]
 }
 dates   <- spread_changes$Date
 R_all   <- as.matrix(spread_changes[, -1])
 n_ret   <- nrow(R_all)
-# Matrix of global controls on the same dates: dVIX (points) and dGLOBAL (same unit as the spread changes); NULL = no control
-Z_ctrl  <- cbind(if (has_vix) matrix(vix_change, ncol = 1, dimnames = list(NULL, "dVIX")), if (has_global) matrix(global_change, ncol = 1, dimnames = list(NULL, "dGLOBAL")))
-zsub    <- function(i) if (is.null(Z_ctrl)) NULL else Z_ctrl[i, , drop = FALSE]
-ctrl_names <- if (is.null(Z_ctrl)) character(0) else sub("^d", "", colnames(Z_ctrl))             # "VIX", "GLOBAL"
-ctrl_text  <- if (is.null(Z_ctrl)) "no global control" else paste("exogenous", paste(c(VIX = "VIX", GLOBAL = "Global composite")[ctrl_names], collapse = " and "))
-# Residuals of the regression of every column of R on a constant and the same-day controls Z (OLS within the sample given)
-resid_on  <- function(R, Z = NULL) { if (is.null(Z)) return(R); X <- cbind(1, Z); E <- R - X %*% solve(crossprod(X), crossprod(X, R)); dimnames(E) <- dimnames(R); E }
-# Daily changes used for the correlations and networks: residuals on the controls when control_networks is TRUE, raw changes otherwise
-net_resid <- function(R, Z = NULL) if (control_networks) resid_on(R, Z) else R
-net_ret   <- function(i) net_resid(R_all[i, , drop = FALSE], zsub(i))
-n_ctrl_net <- if (control_networks && !is.null(Z_ctrl)) ncol(Z_ctrl) else 0                       # regressors partialled out (degrees of freedom of the partial-correlation tests)
-cat("Global controls:", if (is.null(Z_ctrl)) "none" else paste(ctrl_names, collapse = ", "), "| partialled out of the correlations:", control_networks && !is.null(Z_ctrl), "\n")
+Z_vix   <- if (has_vix) matrix(vix_change, ncol = 1, dimnames = list(NULL, "dVIX")) else NULL   # daily change in the VIX (points), on the same dates
+zsub    <- function(i) if (is.null(Z_vix)) NULL else Z_vix[i, , drop = FALSE]
 # Periods: boundaries at the end of the GFC, at the start and end of the COVID-19 crisis and at extra_cutoffs.
 # Intervals without observations are dropped, and the codes P1, P2, ... follow time order.
 use_covid     <- !is.na(covid_start) && !is.na(covid_end)
@@ -380,7 +341,7 @@ if (length(constant_series) > 0) {
 if (n_countries < 3) stop("Fewer than three countries vary enough to estimate the networks.")
 
 
-correlations <- lapply(samples, function(s) cor(net_ret(s)))             # residuals on the global controls when control_networks is TRUE
+correlations <- lapply(samples, function(s) cor(R_all[s, ]))
 dist_mats  <- lapply(correlations, function(C) sqrt(2 * (1 - C)))        # Mantegna (1999) distance
 C_full <- correlations$Full
 theta  <- unname(quantile(C_full[lower.tri(C_full)], 1 - edge_frac))  # market-graph threshold
@@ -453,7 +414,7 @@ pcor_of <- function(C) {
 same_group <- outer(group_of[countries], group_of[countries], "==")
 intra_inter <- function(C) { lt <- lower.tri(C); c(intra = mean(C[lt & same_group]), inter = mean(C[lt & !same_group])) }
 pcor_test <- function(P, n) {
-  p  <- ncol(P); gl <- n - p - n_ctrl_net                     # degrees of freedom: n - 2 - (p - 2), less the controls partialled out
+  p  <- ncol(P); gl <- n - p                                  # degrees of freedom: n - 2 - (p - 2)
   tt <- P * sqrt(gl / pmax(1 - P^2, 1e-12))
   pv <- 2 * pt(-abs(tt), gl); diag(pv) <- NA
   lt <- lower.tri(P); pBH <- matrix(NA_real_, p, p, dimnames = dimnames(P))
@@ -573,13 +534,13 @@ keys_lt <- pair_key(countries[row(diag(n_countries))[lt_idx]], countries[col(dia
 ord_lt    <- match(pair_keys, keys_lt)                               # reorders the lower triangle into the order of pair_keys
 lt_vector  <- function(M) M[lt_idx][ord_lt]                                # lower triangle of an N x N matrix, named by pair
 # Bootstrap: correlation -> MST (edges, degree, betweenness), eigenvector (first component), partial correlations
-bootstrap_network <- function(R, B = B_boot, b = boot_block, Z = NULL) {     # Z: controls on the rows of R; partialled out again in every replication
+bootstrap_network <- function(R, B = B_boot, b = boot_block) {
   n <- nrow(R); p <- ncol(R)
   edges <- matrix(FALSE, B, n_pairs, dimnames = list(NULL, pair_keys))
   pc1 <- btw <- deg <- matrix(NA_real_, B, p, dimnames = list(NULL, colnames(R)))
   pcor <- matrix(NA_real_, B, n_pairs, dimnames = list(NULL, pair_keys))
   for (k in seq_len(B)) {
-    ix <- block_idx(n, b); Cb <- cor(net_resid(R[ix, , drop = FALSE], if (is.null(Z)) NULL else Z[ix, , drop = FALSE]))
+    Cb <- cor(R[block_idx(n, b), ])
     v1 <- eigen(abs(Cb), symmetric = TRUE)$vectors[, 1]; if (sum(v1) < 0) v1 <- -v1
     pc1[k, ] <- v1 / max(v1)
     tb <- mst_tree(complete_network(Cb))
@@ -652,7 +613,7 @@ cat("MST edges:\n")
 el_mst <- as_edgelist(mst_full); print(data.frame(From = el_mst[, 1], To = el_mst[, 2], rho = round(E(mst_full)$rho, 3)))
 
 # Minimum-variance portfolio (no short selling) and its layer in the MST
-Sigma_full <- cov(R_all)                                                  # covariance of the raw changes: a portfolio holds the bonds, not the residuals
+Sigma_full <- cov(R_all)
 pf_full  <- portfolio_layer(Sigma_full, setNames(meas_mst_full$Level, meas_mst_full$Country))
 pf_full_corr <- portfolio_layer(C_full, setNames(meas_mst_full$Level, meas_mst_full$Country))   # equal volatilities: diversification only
 cat(sprintf("Minimum-variance portfolio (covariance): %d assets; portfolio layer %.2f vs mean layer %.2f\n",
@@ -685,7 +646,7 @@ cat("\nNull models (full sample):\n"); print(as.data.frame(nulls_full %>% mutate
 # Bootstrap (full sample)
 cat(sprintf("\nBlock bootstrap (B = %d, block = %d days)...\n", B_boot, boot_block))
 set.seed(2024)
-boot_full <- bootstrap_network(R_all, Z = Z_ctrl)
+boot_full <- bootstrap_network(R_all)
 edge_conf <- colMeans(boot_full$edges)
 E(mst_full)$conf <- edge_conf[edges_of(mst_full)]
 pc1_ci <- apply(boot_full$pc1, 2, quantile, probs = c(0.025, 0.975))
@@ -857,7 +818,7 @@ for (k in periods) {
   pf_c <- portfolio_layer(C, setNames(mm$Level, mm$Country))
   ii <- intra_inter(C)
   null_res <- null_models(ggm$g)
-  set.seed(2024 + which(periods == k)); bo <- bootstrap_network(R_all[s, ], Z = zsub(s))
+  set.seed(2024 + which(periods == k)); bo <- bootstrap_network(R_all[s, ])
   E(tree)$conf <- colMeans(bo$edges)[edges_of(tree)]
   res_per[[k]] <- tibble(Period = k, Days = n_k, Rho_mean = mean(C[lower.tri(C)]), Rho_intra = ii["intra"], Rho_inter = ii["inter"], Lambda1_share = ev$values[1] / n_countries,
                          Dens_market = edge_density(mg), Clique_market = clique_num(mg),
@@ -960,7 +921,7 @@ window_ends <- seq(roll_window, n_ret, by = roll_step)
 roll <- vector("list", length(window_ends)); pc1_roll <- matrix(NA_real_, length(window_ends), n_countries, dimnames = list(NULL, countries)); prev_edges <- NULL
 roll_edges <- vector("list", length(window_ends)); lag_1y <- roll_window %/% roll_step          # non-overlapping windows: 250 days earlier
 for (i in seq_along(window_ends)) {
-  idx <- (window_ends[i] - roll_window + 1):window_ends[i]; Rw <- net_ret(idx); C <- cor(Rw)
+  idx <- (window_ends[i] - roll_window + 1):window_ends[i]; Rw <- R_all[idx, ]; C <- cor(Rw)
   ev <- eigen(C, symmetric = TRUE); v1 <- eigen(abs(C), symmetric = TRUE)$vectors[, 1]; if (sum(v1) < 0) v1 <- -v1; pc1_roll[i, ] <- v1 / max(v1)
   g <- complete_network(C); tree <- mst_tree(g); ar <- edges_of(tree)
   btw <- betweenness(tree, directed = FALSE, weights = NA); deg <- degree(tree)
@@ -1034,10 +995,9 @@ ggsave(fig("rolling_ranking"), g_pcg / g_rr + plot_layout(heights = c(1, 2.2)), 
 # ------------------------------------------------------------
 cat("\n========== SENSITIVITY ==========\n")
 # (a) Spearman vs. Pearson
-R_net <- net_ret(seq_len(n_ret))                                          # full-sample changes used for the networks (residuals on the controls, if any)
-C_sp <- cor(R_net, method = "spearman"); g_sp <- complete_network(C_sp); t_sp <- mst_tree(g_sp)
+C_sp <- cor(R_all, method = "spearman"); g_sp <- complete_network(C_sp); t_sp <- mst_tree(g_sp)
 # (b) Residuals of a one-factor model (equally weighted portfolio of all countries)
-mkt <- rowMeans(R_net); resid <- apply(R_net, 2, function(y) residuals(lm(y ~ mkt)))
+mkt <- rowMeans(R_all); resid <- apply(R_all, 2, function(y) residuals(lm(y ~ mkt)))
 C_res <- cor(resid); g_res <- complete_network(C_res); t_res <- mst_tree(g_res)
 ev_res <- eigen(abs(C_res), symmetric = TRUE)$vectors[, 1]; if (sum(ev_res) < 0) ev_res <- -ev_res
 sens_cor <- tibble(Specification = c("Pearson (baseline)", "Spearman", "One-factor residuals"),
@@ -1069,7 +1029,7 @@ sens_katz <- bind_rows(lapply(c(0.25, 0.5, 0.75, 0.9), function(ph) {
 }))
 cat("\nSensitivity to the Katz parameter (partial network, full sample):\n"); print(as.data.frame(sens_katz %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
 # (e) iid vs. block bootstrap (reliability of the MST edges)
-set.seed(99); boot_iid <- bootstrap_network(R_all, B = min(B_boot, 300), b = 1, Z = Z_ctrl)
+set.seed(99); boot_iid <- bootstrap_network(R_all, B = min(B_boot, 300), b = 1)
 cat(sprintf("Reliability of the MST edges: correlation between block and iid bootstrap = %.3f\n",
             cor(colMeans(boot_full$edges)[edges_of(mst_full)], colMeans(boot_iid$edges)[edges_of(mst_full)])))
 
@@ -1085,9 +1045,9 @@ cat(sprintf("Reliability of the MST edges: correlation between block and iid boo
 # share that comes from others; it decomposes exactly into four blocks:
 #   SA->SA and CNA->CNA (within group, excluding the country itself), SA->CNA and CNA->SA (between groups).
 # Because the groups differ in size, the mean per pair (i receives from j) is also reported.
-# Global controls: the daily changes in the VIX and in the Global composite enter every VAR equation as
-# exogenous variables (on day t and at the p lags). The shocks whose variance is decomposed are therefore the
-# spread movements not explained by the controls; without them, a global shock that moves all
+# Global-risk control: the daily change in the VIX enters every VAR equation as an exogenous
+# variable (on day t and at the p lags). The shocks whose variance is decomposed are therefore the
+# spread movements not explained by the VIX; without this control, a global shock that moves all
 # countries on the same day shows up as transmission between them.
 cat("\n========== CORRELATION AND SPILLOVERS: WITHIN AND BETWEEN GROUPS ==========\n")
 stopifnot(all(group_of[countries] %in% names(group_short)))
@@ -1155,35 +1115,28 @@ cor_stat <- function(C) {                                                # mean 
   c(r, Diff_SA = unname(r["Rho_SA"] - r["Rho_between"]), Diff_CNA = unname(r["Rho_CNA"] - r["Rho_between"]), Diff_SA_CNA = unname(r["Rho_SA"] - r["Rho_CNA"]))
 }
 # Block bootstrap over the tuples (y_t, y_{t-1}, ..., y_{t-p}): each replication re-estimates correlations, VAR and FEVD
-z_rows <- function(Z, p) if (is.null(Z)) NULL else Z[(p + 1):nrow(Z), , drop = FALSE]      # controls on the rows of Yt in var_data
 boot_groups <- function(Y, p, Z = NULL, B = B_spill, b = boot_block) {
-  d <- var_data(Y, p, Z); Tn <- nrow(d$Yt); Zt <- z_rows(Z, p)
+  d <- var_data(Y, p, Z); Tn <- nrow(d$Yt)
   t(replicate(B, { ix <- block_idx(Tn, b); f <- var_ols(d$Yt[ix, , drop = FALSE], d$X[ix, , drop = FALSE], p)
-                   c(cor_stat(cor(net_resid(d$Yt[ix, , drop = FALSE], if (is.null(Zt)) NULL else Zt[ix, , drop = FALSE]))), spill_stat(gfevd(f$A, f$Sigma))) }))
+                   c(cor_stat(cor(d$Yt[ix, , drop = FALSE])), spill_stat(gfevd(f$A, f$Sigma))) }))
 }
 
 # --- Lag choice and estimation (full sample and periods) ---
-bic <- var_bic(R_all, var_p_max, Z_ctrl)
+bic <- var_bic(R_all, var_p_max, Z_vix)
 p_var <- if (is.na(var_p)) which.min(bic) else var_p
-var_label <- function(p) if (is.null(Z_ctrl)) sprintf("VAR(%d)", p) else sprintf("VAR(%d) with %s", p, ctrl_text)
+var_label <- function(p) sprintf(if (has_vix) "VAR(%d) with exogenous VIX" else "VAR(%d)", p)
 cat(sprintf("%s: BIC by lag (1 to %d): %s | p used = %d | horizon H = %d days\n", var_label(p_var), var_p_max, paste(round(bic, 3), collapse = ", "), p_var, var_H))
 fevd <- lapply(samples, function(s) fevd_of(R_all[s, , drop = FALSE], p_var, zsub(s)))
-# Effect of the controls in each equation (full sample): coefficients on the same-day changes and gain in fit
-if (!is.null(Z_ctrl)) {
-  dv <- var_data(R_all, p_var, Z_ctrl); XtXi <- solve(crossprod(dv$X)); Bv <- XtXi %*% crossprod(dv$X, dv$Yt); Uv <- dv$Yt - dv$X %*% Bv
-  jz <- 1 + n_countries * p_var + seq_len(ncol(Z_ctrl))                           # columns of the controls on day t
+# Effect of the VIX in each equation (full sample): coefficient on the contemporaneous change and gain in fit
+if (has_vix) {
+  dv <- var_data(R_all, p_var, Z_vix); XtXi <- solve(crossprod(dv$X)); Bv <- XtXi %*% crossprod(dv$X, dv$Yt); Uv <- dv$Yt - dv$X %*% Bv
+  jz <- 1 + n_countries * p_var + 1                                              # column of the VIX change on day t
   d0 <- var_data(R_all, p_var); U0 <- var_ols(d0$Yt, d0$X, p_var)$U; tss <- colSums(scale(dv$Yt, scale = FALSE)^2)
-  s2 <- colSums(Uv^2) / (nrow(Uv) - ncol(dv$X))
-  ctrl_effect <- tibble(Country = countries, Group = group_of[countries])
-  for (q in seq_along(jz)) { ctrl_effect[[paste0("Coef_", ctrl_names[q])]] <- Bv[jz[q], ]; ctrl_effect[[paste0("t_", ctrl_names[q])]] <- Bv[jz[q], ] / sqrt(XtXi[jz[q], jz[q]] * s2) }
-  ctrl_effect$R2_no_control <- 1 - colSums(U0^2) / tss
-  if (has_vix && ncol(Z_ctrl) > 1) { d1 <- var_data(R_all, p_var, Z_ctrl[, "dVIX", drop = FALSE]); ctrl_effect$R2_VIX_only <- 1 - colSums(var_ols(d1$Yt, d1$X, p_var)$U^2) / tss }
-  ctrl_effect$R2_all_controls <- 1 - colSums(Uv^2) / tss
-  cat(sprintf("\nEffect of the global controls in each VAR equation (coefficients on the same-day changes; spread change in %s; VIX in points, Global composite in %s):\n",
-              if (transformation == "log") "percent (log change)" else "bps", if (transformation == "log") "percent (log change)" else "bps"))
-  print(as.data.frame(ctrl_effect %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
-  cat(sprintf("Total spillover index without any global control: %.1f%%\n", spill_stat(fevd_of(R_all, p_var))["Total"]))
-  if (has_vix && ncol(Z_ctrl) > 1) cat(sprintf("Total spillover index with the VIX only: %.1f%%\n", spill_stat(fevd_of(R_all, p_var, Z_ctrl[, "dVIX", drop = FALSE]))["Total"]))
+  vix_effect <- tibble(Country = countries, Group = group_of[countries], Coef_VIX = Bv[jz, ], t_OLS = Bv[jz, ] / sqrt(XtXi[jz, jz] * colSums(Uv^2) / (nrow(Uv) - ncol(dv$X))),
+                       R2_without_VIX = 1 - colSums(U0^2) / tss, R2_with_VIX = 1 - colSums(Uv^2) / tss)
+  cat(sprintf("\nEffect of the VIX in each VAR equation (Coef_VIX = %s of spread per VIX point on the same day):\n", if (transformation == "log") "percent (log change)" else "bps"))
+  print(as.data.frame(vix_effect %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
+  cat(sprintf("Total spillover index without the VIX control: %.1f%%\n", spill_stat(fevd_of(R_all, p_var))["Total"]))
 }
 cat("Largest VAR root by sample (stable if < 1):", paste(sprintf("%s %.3f", names(fevd), sapply(fevd, attr, "root")), collapse = " | "), "\n")
 dy_full <- dy_table(fevd$Full)
@@ -1196,7 +1149,7 @@ cat(sprintf("\nBlock bootstrap of the group statistics (B = %d, block = %d days)
 set.seed(4321)
 group_stats <- bind_rows(lapply(names(samples), function(k) {
   Y <- R_all[samples[[k]], , drop = FALSE]; d <- var_data(Y, p_var)
-  obs <- c(cor_stat(cor(net_resid(d$Yt, z_rows(zsub(samples[[k]]), p_var)))), spill_stat(fevd[[k]])); bt <- boot_groups(Y, p_var, zsub(samples[[k]]))
+  obs <- c(cor_stat(cor(d$Yt)), spill_stat(fevd[[k]])); bt <- boot_groups(Y, p_var, zsub(samples[[k]]))
   tibble(Sample = k, Measure = names(obs), Estimate = unname(obs), CI_low = apply(bt, 2, quantile, 0.025), CI_high = apply(bt, 2, quantile, 0.975),
          P_boot_positive = colMeans(bt > 0))
 }))
@@ -1217,29 +1170,27 @@ block_edges <- bind_rows(lapply(names(samples), function(k) {
 cat("\nSignificant positive edges in the partial-correlation network, by block:\n")
 print(as.data.frame(block_edges %>% mutate(Density = round(Density, 3))))
 
-# Robustness: without global controls, with the VIX only, without the countries left out of Figure 8 (if any) and without the high-spread countries
+# Robustness: without the VIX control, without the countries left out of Figure 8 (if any) and without the high-spread countries
 fig8_exclude <- intersect(fig8_exclude, countries)                      # only those present in the workbook
-Z_vix_only <- if (has_vix && !is.null(Z_ctrl) && ncol(Z_ctrl) > 1) Z_ctrl[, "dVIX", drop = FALSE] else NULL
-sens_specs <- c(list(Base = list(excl = character(0), Z = Z_ctrl)),
-                if (!is.null(Z_ctrl)) list(No_control = list(excl = character(0), Z = NULL)),
-                if (!is.null(Z_vix_only)) list(VIX_only = list(excl = character(0), Z = Z_vix_only)),
-                if (length(fig8_exclude) > 0) list(Fig8_system = list(excl = fig8_exclude, Z = Z_ctrl)),
-                if (length(high_spread) > 0) list(No_high_spread = list(excl = high_spread, Z = Z_ctrl)))
+sens_specs <- c(list(Base = list(excl = character(0), vix = TRUE)),
+                if (has_vix) list(No_VIX_control = list(excl = character(0), vix = FALSE)),
+                if (length(fig8_exclude) > 0) list(Fig8_system = list(excl = fig8_exclude, vix = TRUE)),
+                if (length(high_spread) > 0) list(No_high_spread = list(excl = high_spread, vix = TRUE)))
 sens_spill <- bind_rows(lapply(sens_specs, function(e) {
-  keep <- setdiff(countries, e$excl); Th <- fevd_of(R_all[, keep, drop = FALSE], p_var, e$Z)
-  as_tibble(as.list(c(N = length(keep), spill_stat(Th), cor_stat(cor(net_resid(R_all[, keep, drop = FALSE], e$Z)))[c("Rho_SA", "Rho_CNA", "Rho_between")])))
+  keep <- setdiff(countries, e$excl); Th <- fevd_of(R_all[, keep, drop = FALSE], p_var, if (e$vix) Z_vix else NULL)
+  as_tibble(as.list(c(N = length(keep), spill_stat(Th), cor_stat(cor(R_all[, keep]))[c("Rho_SA", "Rho_CNA", "Rho_between")])))
 }), .id = "System")
-cat("\nRobustness of the group statistics to the global controls and to excluding countries (full sample):\n")
+cat("\nRobustness of the group statistics to the VIX control and to excluding countries (full sample):\n")
 print(as.data.frame(sens_spill %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
 
 # --- Rolling windows: correlation and spillover by block ---
 roll_grp <- bind_rows(lapply(seq_along(window_ends), function(i) {
   idx <- (window_ends[i] - roll_window + 1):window_ends[i]; Rw <- R_all[idx, , drop = FALSE]
-  as_tibble(as.list(c(cor_stat(cor(net_ret(idx))), spill_stat(fevd_of(Rw, var_p_roll, zsub(idx))),
-                      Total_no_control = if (!is.null(Z_ctrl)) unname(spill_stat(fevd_of(Rw, var_p_roll))["Total"]) else NA_real_))) %>% mutate(Date = dates[window_ends[i]], .before = 1)
+  as_tibble(as.list(c(cor_stat(cor(Rw)), spill_stat(fevd_of(Rw, var_p_roll, zsub(idx))),
+                      Total_no_VIX = if (has_vix) unname(spill_stat(fevd_of(Rw, var_p_roll))["Total"]) else NA_real_))) %>% mutate(Date = dates[window_ends[i]], .before = 1)
 }))
 roll_grp_summary <- roll_grp %>% mutate(Period = period_of(Date)) %>%
-  group_by(Period) %>% summarise(Windows = n(), across(c(Rho_SA, Rho_CNA, Rho_between, Total, Total_no_control, starts_with("P_"), Net_P), mean), .groups = "drop")
+  group_by(Period) %>% summarise(Windows = n(), across(c(Rho_SA, Rho_CNA, Rho_between, Total, Total_no_VIX, starts_with("P_"), Net_P), mean), .groups = "drop")
 cat(sprintf("\nRolling windows (%d days, %s): means by period\n", roll_window, var_label(var_p_roll))); print(as.data.frame(roll_grp_summary %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
 cat(sprintf("Total spillover index in a window: maximum %.1f%% on %s; minimum %.1f%% on %s\n", max(roll_grp$Total), format(roll_grp$Date[which.max(roll_grp$Total)]),
             min(roll_grp$Total), format(roll_grp$Date[which.min(roll_grp$Total)])))
@@ -1273,7 +1224,7 @@ fig_fevd <- function(Th, ttl, subttl) {
 fevd_subtitle <- function(Th, extra = "") sprintf("%s, %d-day horizon; total spillover index = %.1f%%%s\nLabel colour = group; black lines separate the groups; grey diagonal = own share",
                                              var_label(p_var), var_H, mean(100 - diag(Th)), extra)
 keep8 <- setdiff(countries, fig8_exclude)
-fevd_fig8 <- if (length(fig8_exclude) > 0) fevd_of(R_all[, keep8, drop = FALSE], p_var, Z_ctrl) else fevd$Full
+fevd_fig8 <- if (length(fig8_exclude) > 0) fevd_of(R_all[, keep8, drop = FALSE], p_var, Z_vix) else fevd$Full
 g_fig8 <- fig_fevd(fevd_fig8, "Figure 8: Generalized FEVD Matrix",
                    fevd_subtitle(fevd_fig8, if (length(fig8_exclude) > 0) sprintf("; system without %s", paste(fig8_exclude, collapse = " and ")) else ""))
 ggsave(fig("fig8_fevd_heatmap"), g_fig8, width = 13, height = 9, dpi = 150, bg = "white")
@@ -1321,14 +1272,14 @@ ggsave(fig("blocos_grupos"), g_block, width = 15, height = 6.2, dpi = 150, bg = 
 
 # --- Figure: correlation and spillover by block in rolling windows ---
 total_label <- "Total spillover index (%)"
-roll_block <- roll_grp %>% select(Date, Rho_SA, Rho_CNA, Rho_between, starts_with("P_"), Total, if (!is.null(Z_ctrl)) "Total_no_control") %>% pivot_longer(-Date, names_to = "Measure", values_to = "Value") %>%
-  mutate(Block = factor(ifelse(grepl("^Total", Measure), Measure, block_map[Measure]), levels = c(names(block_colours), "Total", "Total_no_control")),
+roll_block <- roll_grp %>% select(Date, Rho_SA, Rho_CNA, Rho_between, starts_with("P_"), Total, if (has_vix) "Total_no_VIX") %>% pivot_longer(-Date, names_to = "Measure", values_to = "Value") %>%
+  mutate(Block = factor(ifelse(grepl("^Total", Measure), Measure, block_map[Measure]), levels = c(names(block_colours), "Total", "Total_no_VIX")),
          Panel = factor(ifelse(grepl("^Total", Measure), total_label, block_panels[sub("_.*$", "", Measure)]), levels = c(block_panels[c("Rho", "P")], total_label)))
 g_roll_grp <- ggplot(roll_block, aes(Date, Value, color = Block)) + crisis_bands() + geom_line(linewidth = 0.6) + cut_lines() +
   facet_wrap(~ Panel, scales = "free_y", ncol = 1) + scale_y_continuous(expand = band_room) +
-  scale_color_manual(values = c(block_colours, Total = "grey15", Total_no_control = "#00a888"), name = NULL,
-                     labels = c(block_labels, Total = if (!is.null(Z_ctrl)) "Total index (with global controls)" else "Total index",
-                                Total_no_control = "Total index without global controls")) +
+  scale_color_manual(values = c(block_colours, Total = "grey15", Total_no_VIX = "#00a888"), name = NULL,
+                     labels = c(block_labels, Total = if (has_vix) "Total index (with VIX control)" else "Total index",
+                                Total_no_VIX = "Total index without VIX control")) +
   labs(title = sprintf("Correlation and spillover by block in %d-day rolling windows", roll_window),
        subtitle = sprintf("Step of %d days; spillover: %s", roll_step, var_label(var_p_roll)),
        x = NULL, y = NULL, caption = band_note) + base_theme + theme(plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
@@ -1471,28 +1422,7 @@ cat("\n========== EXPORT ==========\n")
 w <- function(df, name) write.csv(df, file.path(out_dir, name), row.names = FALSE)
 w(dy_full, "spillover_paises.csv"); w(group_stats, "grupos_correlacao_spillover.csv"); w(block_edges, "grupos_arestas_parcial.csv")
 w(sens_spill, "spillover_sensibilidade_paises.csv"); w(roll_grp, "rolling_grupos.csv"); w(roll_grp_summary, "rolling_grupos_resumo.csv")
-if (!is.null(Z_ctrl)) w(ctrl_effect, "controles_efeito_var.csv")
-# What the controls remove: same-day regression used for the networks (full sample) and, by sample, mean correlation,
-# share of the first principal component and total spillover index without controls, with the VIX only and with all controls
-ctrl_sets <- c(list(No_control = NULL), if (!is.null(Z_vix_only)) list(VIX_only = Z_vix_only), if (!is.null(Z_ctrl)) list(All_controls = Z_ctrl))
-ctrl_compare <- bind_rows(lapply(names(samples), function(k) bind_rows(lapply(names(ctrl_sets), function(cs) {
-  sk <- samples[[k]]; Zs <- if (is.null(ctrl_sets[[cs]])) NULL else ctrl_sets[[cs]][sk, , drop = FALSE]
-  C <- cor(resid_on(R_all[sk, , drop = FALSE], Zs)); v <- C[lower.tri(C)]
-  tibble(Sample = k, Controls = cs, Rho_mean = mean(v), Rho_min = min(v), Rho_max = max(v), Negative_pairs = sum(v < 0),
-         Lambda1_share = eigen(C, symmetric = TRUE, only.values = TRUE)$values[1] / n_countries, Total_spillover = unname(spill_stat(fevd_of(R_all[sk, , drop = FALSE], p_var, Zs))["Total"]))
-}))))
-cat("\nMean correlation and total spillover index by control set:\n"); print(as.data.frame(ctrl_compare %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
-w(ctrl_compare, "controles_comparacao.csv")
-if (!is.null(Z_ctrl)) {
-  Xc <- cbind(1, Z_ctrl); Bc <- solve(crossprod(Xc), crossprod(Xc, R_all)); tssc <- colSums(scale(R_all, scale = FALSE)^2)
-  r2_of <- function(Z) 1 - colSums(resid_on(R_all, Z)^2) / tssc
-  ctrl_reg <- tibble(Country = countries, Group = group_of[countries])
-  for (q in seq_len(ncol(Z_ctrl))) { ctrl_reg[[paste0("Beta_", ctrl_names[q])]] <- Bc[q + 1, ]; ctrl_reg[[paste0("R2_", ctrl_names[q], "_alone")]] <- r2_of(Z_ctrl[, q, drop = FALSE]) }
-  ctrl_reg$R2_all_controls <- r2_of(Z_ctrl)
-  cat("\nSame-day regression of the daily changes on the global controls (full sample; used for the networks when control_networks is TRUE):\n")
-  print(as.data.frame(ctrl_reg %>% mutate(across(where(is.numeric), ~ round(.x, 3))))); w(ctrl_reg, "controles_regressao.csv")
-  w(data.frame(Date = dates, Z_ctrl, check.names = FALSE), "controles_series.csv")
-}
+if (has_vix) w(vix_effect, "vix_efeito_var.csv")
 w(rating_country, "rating_intercentrality_countries.csv"); w(rating_cor, "rating_intercentrality_correlation.csv")
 w(data.frame(Date = dates, grade_daily, check.names = FALSE), "rating_daily.csv")
 w(data.frame(Period = names(samples), Label = unname(period_labels), Start = as.Date(sapply(samples, function(s) as.numeric(min(dates[s]))), origin = "1970-01-01"), End = as.Date(sapply(samples, function(s) as.numeric(max(dates[s]))), origin = "1970-01-01"), Days = sapply(samples, sum)), "periodos.csv")
@@ -1532,9 +1462,7 @@ w(bind_rows(cleaning_log %>% mutate(Rows = as.numeric(Rows), Series = as.numeric
             tibble(Step = "Daily changes removed (drop_dates)", Rows = length(drop_dates), Series = n_countries),
             tibble(Step = "Dates kept on which the VIX had no quote (last value carried forward)", Rows = if (has_vix) n_vix_missing else NA_real_, Series = 1)), "amostra_limpeza.csv")
 w(bind_rows(tibble(Item = paste0("BIC_lag_", seq_along(bic)), Value = as.numeric(bic)),
-            tibble(Item = c("Lag_used", "Horizon_days", "Total_no_control_full", "Total_VIX_only_full", "Controls_in_VAR", "Controls_in_networks"),
-                   Value = c(p_var, var_H, unname(spill_stat(fevd_of(R_all, p_var))["Total"]), if (!is.null(Z_vix_only)) unname(spill_stat(fevd_of(R_all, p_var, Z_vix_only))["Total"]) else NA_real_,
-                             if (is.null(Z_ctrl)) 0 else ncol(Z_ctrl), n_ctrl_net)),
+            tibble(Item = c("Lag_used", "Horizon_days", "Total_no_VIX_full"), Value = c(p_var, var_H, if (has_vix) unname(spill_stat(fevd_of(R_all, p_var))["Total"]) else NA_real_)),
             tibble(Item = paste0("Max_root_", names(fevd)), Value = as.numeric(sapply(fevd, attr, "root")))), "var_diagnostico.csv")
 
 # Supporting LaTeX tables (xtable)

@@ -32,17 +32,8 @@ exclude_countries <- character(0)                                  # country cod
 drop_dates        <- as.Date(character(0))                         # dates whose daily change is removed
 if (nzchar(Sys.getenv("EMBI_EXCLUDE")))    exclude_countries <- strsplit(Sys.getenv("EMBI_EXCLUDE"), ",")[[1]]
 if (nzchar(Sys.getenv("EMBI_DROP_DATES"))) drop_dates <- as.Date(strsplit(Sys.getenv("EMBI_DROP_DATES"), ",")[[1]])
-# Global controls, as in EMBI_redes_script.R (EMBI_CONTROLS, EMBI_CONTROL_NETWORKS): when the networks of the main script
-# are built on the residuals of the same-day regression on the controls, the volatility models are fitted to those residuals
-# (full-sample regression); the rolling-window and sub-period sample correlations re-estimate the regression in each sample.
-controls_req     <- setdiff(trimws(strsplit(Sys.getenv("EMBI_CONTROLS", "VIX,Global"), ",")[[1]]), c("", "none"))
-stopifnot(all(controls_req %in% c("VIX", "Global")))
-control_networks <- Sys.getenv("EMBI_CONTROL_NETWORKS", "1") != "0"
-vix_control <- "VIX" %in% controls_req; global_control <- "Global" %in% controls_req
 out_suffix <- Sys.getenv("EMBI_OUT_SUFFIX", "")
-ctrl_tag <- paste0(if (length(controls_req) == 0) "_noctrl" else paste0("_ctrl", if (vix_control) "V" else "", if (global_control) "G" else ""),
-                   if (length(controls_req) > 0 && !control_networks) "_rawnet" else "")
-out_dir <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", ctrl_tag, out_suffix), "dcc")
+out_dir <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", out_suffix), "dcc")
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 gfc_end     <- as.Date("2009-06-30")
 covid_start <- as.Date("2020-03-11")
@@ -75,22 +66,9 @@ levels_mat <- as.matrix(panel[, -1]); colnames(levels_mat) <- dictionary$Code
 countries <- dictionary$Code; group_of <- setNames(dictionary$Group, countries); N <- length(countries)
 R_all <- if (transformation == "log") 100 * diff(log(levels_mat)) else 100 * diff(levels_mat)
 dates <- panel$Date[-1]
-# Global controls on the dates kept (same rules as the main script): VIX in points (blanks and zeros take the last quote),
-# Global composite with the transformation of the country spreads
-Z_ctrl <- NULL
-if (vix_control) { od <- order(raw_data$Date); vx <- suppressWarnings(as.numeric(raw_data$VIX[od])); vx[!is.na(vx) & vx <= 0] <- NA
-  vx <- zoo::na.locf(zoo::na.locf(vx, na.rm = FALSE), fromLast = TRUE, na.rm = FALSE)
-  Z_ctrl <- cbind(Z_ctrl, dVIX = diff(vx[match(panel$Date, raw_data$Date[od])])) }
-if (global_control) { gl <- as.numeric(raw_data$Global)[match(panel$Date, raw_data$Date)]; stopifnot(!anyNA(gl), all(gl > 0))
-  Z_ctrl <- cbind(Z_ctrl, dGLOBAL = if (transformation == "log") 100 * diff(log(gl)) else 100 * diff(gl)) }
-if (length(drop_dates) > 0) { hit <- dates %in% drop_dates; R_all <- R_all[!hit, , drop = FALSE]; dates <- dates[!hit]; if (!is.null(Z_ctrl)) Z_ctrl <- Z_ctrl[!hit, , drop = FALSE]
+if (length(drop_dates) > 0) { hit <- dates %in% drop_dates; R_all <- R_all[!hit, , drop = FALSE]; dates <- dates[!hit]
   cat("Daily changes removed (drop_dates):", sum(hit), "\n") }
 n_obs <- nrow(R_all)
-resid_on <- function(R, Z) { X <- cbind(1, Z); E <- R - X %*% solve(crossprod(X), crossprod(X, R)); dimnames(E) <- dimnames(R); E }
-R_raw <- R_all                                                      # raw daily changes
-net_part <- function(i) if (control_networks && !is.null(Z_ctrl)) resid_on(R_raw[i, , drop = FALSE], Z_ctrl[i, , drop = FALSE]) else R_raw[i, , drop = FALSE]
-R_all <- net_part(seq_len(n_obs))                                   # series used below: residuals on the controls (full sample) or raw changes
-cat("Global controls partialled out before the volatility models:", if (control_networks && !is.null(Z_ctrl)) paste(colnames(Z_ctrl), collapse = ", ") else "none", "\n")
 cat(sprintf("Panel: %d daily changes x %d countries (%s to %s); transformation: %s\n", n_obs, N, format(min(dates)), format(max(dates)), transformation))
 period_bounds <- c(gfc_end + 1, covid_start, covid_end + 1)
 period_of <- function(d) paste0("P", findInterval(d, period_bounds) + 1)
@@ -227,7 +205,7 @@ path_of <- function(R) { M <- sapply(seq_along(pair_i), function(k) R[pair_i[k],
 path_dcc <- path_of(fits$DCC$R); path_cdcc <- path_of(fits$cDCC$R)
 daily_paths <- data.frame(Date = dates, Period = period_of(dates), DCC = path_dcc, cDCC = path_cdcc, check.names = FALSE)
 window_ends <- seq(roll_window, n_obs, by = roll_step)
-roll_compare <- do.call(rbind, lapply(window_ends, function(e) { idx <- (e - roll_window + 1):e; C <- cor(net_part(idx)); Cz <- cor(Z[idx, ])
+roll_compare <- do.call(rbind, lapply(window_ends, function(e) { idx <- (e - roll_window + 1):e; C <- cor(R_all[idx, ]); Cz <- cor(Z[idx, ])
   data.frame(Date = dates[e], Rolling_raw = mean(C[lt]), Rolling_standardized = mean(Cz[lt]),
              DCC_window_mean = mean(path_dcc[idx, "Mean"]), cDCC_window_mean = mean(path_cdcc[idx, "Mean"]), DCC_end = path_dcc[e, "Mean"]) }))
 path_agreement <- data.frame(
@@ -240,7 +218,7 @@ path_agreement <- data.frame(
   N = c(rep(nrow(roll_compare), 4), n_obs))
 cat("\nAgreement between rolling-window and conditional mean correlations:\n"); print(path_agreement, digits = 3)
 period_table <- do.call(rbind, lapply(c("Full", paste0("P", 1:4)), function(k) { s <- if (k == "Full") rep(TRUE, n_obs) else period_of(dates) == k
-  if (!any(s)) return(NULL); C <- cor(net_part(s)); Cz <- cor(Z[s, ])
+  if (!any(s)) return(NULL); C <- cor(R_all[s, ]); Cz <- cor(Z[s, ])
   data.frame(Period = k, Start = format(min(dates[s])), End = format(max(dates[s])), Days = sum(s), Static_raw = mean(C[lt]), Static_standardized = mean(Cz[lt]),
              DCC_mean = mean(path_dcc[s, "Mean"]), cDCC_mean = mean(path_cdcc[s, "Mean"]), DCC_SA = mean(path_dcc[s, "SA"]), DCC_CNA = mean(path_dcc[s, "CNA"]), DCC_between = mean(path_dcc[s, "Between"]),
              DCC_max = max(path_dcc[s, "Mean"]), Date_DCC_max = format(dates[s][which.max(path_dcc[s, "Mean"])]), DCC_min = min(path_dcc[s, "Mean"]), Date_DCC_min = format(dates[s][which.min(path_dcc[s, "Mean"])])) }))
