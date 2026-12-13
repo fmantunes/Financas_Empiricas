@@ -1,0 +1,4 @@
+"Specification","Rho_mean","L","Intra_MST","Survival_vs_base","Rho_eigenvector_vs_base","Central_MST"
+"Pearson (baseline)",0.17305551728725,1.119438179455,0.5,1,1,"URY"
+"Spearman",0.153429412137075,1.1329512968249,0.5,1,0.936363636363636,"URY"
+"One-factor residuals",-0.082080976380288,1.30443092296855,0.4,0.7,-0.0545454545454545,"URY"

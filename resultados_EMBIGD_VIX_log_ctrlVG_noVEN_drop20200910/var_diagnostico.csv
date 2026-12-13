@@ -1,0 +1,17 @@
+"Item","Value"
+"BIC_lag_1",11.2693668939612
+"BIC_lag_2",11.450688614684
+"BIC_lag_3",11.6459165100622
+"BIC_lag_4",11.8412329275248
+"BIC_lag_5",12.0305568110562
+"Lag_used",1
+"Horizon_days",10
+"Total_no_control_full",75.8082722519739
+"Total_VIX_only_full",71.01493280577
+"Controls_in_VAR",2
+"Controls_in_networks",2
+"Max_root_Full",0.247342304150063
+"Max_root_P1",0.355309434619294
+"Max_root_P2",0.208934497858165
+"Max_root_P3",0.380378867773836
+"Max_root_P4",0.319790136456644
