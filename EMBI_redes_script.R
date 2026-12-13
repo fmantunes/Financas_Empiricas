@@ -39,8 +39,8 @@ suppressPackageStartupMessages({
 set.seed(123)
 t_start <- Sys.time()
 
-input_file  <- "D:/fabio/OneDrive/FGV/Finanças Empíricas II/Projeto Finanças Empíricas II/EMBI_8-nov-26.xlsx"
-out_dir  <- file.path(dirname(input_file), "aula4_embi")
+input_file  <- "D:/fabio/teste/Financas_Empiricas/EMBIGD_VIX.xlsx"
+out_dir  <- file.path(dirname(input_file), "resultados_EMBIGD_VIX")
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 
 # Sample and periods. Two crises are periods of their own: the 2007-2009 global financial crisis (GFC), from the
@@ -49,7 +49,7 @@ if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 # covid_start - 1; COVID-19; covid_end + 1 to the end of the sample. extra_cutoffs adds further boundaries.
 start_date    <- as.Date(NA)             # first date used in the analysis; NA = from the first observation in the workbook
 gfc_end       <- as.Date("2009-06-30")   # last day of the global financial crisis; NA = no GFC period
-covid_start   <- as.Date("2020-01-01")   # first day of the COVID-19 crisis period; NA = no COVID period
+covid_start   <- as.Date("2020-03-11")   # first day of the COVID-19 crisis period; NA = no COVID period
 covid_end     <- as.Date("2021-12-31")   # last day of the COVID-19 crisis period
 extra_cutoffs <- as.Date(character(0))   # optional: first day of any additional period, e.g. as.Date("2015-01-01")
 edge_frac     <- 0.25    # market graph: share of the strongest edges kept (threshold theta = 75% quantile of the full sample)
@@ -173,7 +173,7 @@ n_countries <- length(countries)
 cat(sprintf("\nEMBI panel: %d dates x %d countries (%s to %s)\n", nrow(spread_levels), n_countries,
             format(min(spread_levels$Date)), format(max(spread_levels$Date))))
 
-group_colours <- c("Central and North America" = "red", "South America" = "blue")
+group_colours <- c("Central and North America" = "salmon", "South America" = "lightblue")
 plot_colours <- group_colours
 with_group <- function(df) df %>% mutate(Group = factor(Group, levels = names(plot_colours)))
 country_order <- dictionary$Code[order(dictionary$Group)]        # countries grouped by sub-region (alphabetical within each group)
