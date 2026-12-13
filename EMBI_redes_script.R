@@ -18,7 +18,8 @@
 # The spillover VAR controls for global risk with the daily change in the VIX (exogenous).
 # The 2007-2009 global financial crisis (GFC) and the COVID-19 crisis are periods of their own;
 # both are shaded and labelled ("GFC", "COVID") in every figure with a time axis.
-# Section 12 relates the countries' intercentrality ranking to their sovereign credit rating.
+# Section 12 relates the countries' intercentrality ranking to their S&P sovereign credit rating, using the
+# full history of rating actions in sp_ratings_history.csv (time-weighted mean rating of each period).
 # ------------------------------------------------------------
 # 1. Packages and parameters
 # ------------------------------------------------------------
@@ -73,6 +74,8 @@ vix_control   <- TRUE    # controls for global risk in the VAR: daily change in 
 vix_column    <- "VIX"   # name of the VIX column in the workbook
 fig8_exclude  <- c("VEN")   # countries left out of Figure 8 (generalized FEVD matrix); character(0) = none
 B_perm        <- 20000   # permutations for the p-values of the rank correlations with credit ratings (section 12)
+ratings_file  <- file.path(dirname(input_file), "sp_ratings_history.csv")   # full S&P rating history (section 12), kept in the repository next to this script
+rating_sd_score <- 1     # score of a selective default (SD) or default (D) in section 12; C = 2, CC = 3, CCC- = 4
 test_mode     <- FALSE
 if (test_mode) { B_boot <- 50; B_null <- 50; B_spill <- 50; B_perm <- 2000; roll_step <- 50 }
 
@@ -1254,58 +1257,57 @@ ggsave(fig("rolling_grupos"), g_roll_grp, width = 12, height = 10, dpi = 150, bg
 # ------------------------------------------------------------
 # Question: are the countries that are more central in the network of direct links (intercentrality in the
 # partial-correlation network, section 5) the better-rated or the worse-rated ones?
-# Ratings: S&P Global long-term foreign-currency sovereign rating in force on the date in each column header
-# (here the last day of each period; the last column is the rating at the end of the sample).
-# THE WORKBOOK HAS NO RATINGS: the table is typed into the script. It was checked on 2026-12-12 against the S&P
-# rating histories published by Trading Economics (tradingeconomics.com/<country>/rating) and countryeconomy.com
-# (countryeconomy.com/ratings/<country>). Trading Economics confirms 39 of the 40 cells; countryeconomy agrees
-# wherever its history reaches back to the date (for most countries it starts around 2010), with one exception.
-#   DOM 2009-06-30 (B): both histories start on 2011-06-13 with the upgrade to B+. The value comes from EMTA's
-#                       chronology (emta.org/markets/markets-a-g/dominican-republic): S&P cut the rating from
-#                       B+ to B on 2008-12-23 and raised it from B to B+ on 2011-06-13.
-#   ECU 2026-12-03 (B): Trading Economics has B since 2026-08-13; countryeconomy still showed B- (last entry
-#                       2025-08-20) on the day of the check.
-# Ecuador left selective default (SD since 2008-12-15) only on 2009-06-15, two weeks before the first date.
-# Edit the table freely: column headers must be dates (yyyy-mm-dd), and each period uses the column closest to
-# its last day. Countries without a row are left out of this section.
+# Ratings: S&P Global long-term foreign-currency sovereign rating, full history of rating actions read from
+# ratings_file (sp_ratings_history.csv, next to the workbook). THE WORKBOOK HAS NO RATINGS. The file has one row per
+# action on the foreign-currency rating or its outlook/CreditWatch from the action in force on the first date of
+# the sample to the end of the sample; the outlook is reported but does not enter the score.
+# Sources of the file (columns Source, Cross_checked_with, Verification_url, Note give them row by row):
+#   - up to 30 June 2021: S&P Global Ratings, "Sovereign Ratings History" (26 Jul 2021), Table 4, checked against
+#     Trading Economics (all actions) and countryeconomy.com (from about 2010); the Dominican Republic before 2011
+#     against EMTA's chronology;
+#   - after 30 June 2021: Trading Economics and countryeconomy.com, and every change of the rating against a press
+#     report or an official release (URL in the file). Ecuador's upgrade to B on 2026-08-13 is missing from
+#     countryeconomy but confirmed by Ecuador's Ministry of Economy and Finance (bulletin 101).
+# Each action counts from its own date (S&P often publishes after the close, so the market may react the next day).
 # Score: AAA = 22, AA+ = 21, ..., BBB- = 13 (lowest investment grade), BB+ = 12, ..., CCC- = 4, CC = 3, C = 2,
-# SD or D = 1 (higher = better credit). For the full sample the score is the mean of the period scores weighted
-# by the number of days in each period. The association is measured on ranks (Spearman rho and Kendall tau-b);
-# with so few countries the p-value comes from permutations. The same is done with the mean EMBI spread of the
-# period, the market's own measure of credit risk, which does not depend on the typed-in table.
-ratings <- tribble(
-  ~Code, ~`2009-06-30`, ~`2019-12-31`, ~`2021-12-31`, ~`2026-12-03`,
-  "ARG", "B-",          "CC",          "CCC+",        "B-",
-  "BRA", "BBB-",        "BB-",         "BB-",         "BB",
-  "CHL", "A+",          "A+",          "A",           "A",
-  "COL", "BB+",         "BBB-",        "BB+",         "BB-",
-  "DOM", "B",           "BB-",         "BB-",         "BB",
-  "ECU", "CCC+",        "B-",          "B-",          "B",
-  "SLV", "BB",          "B-",          "B-",          "B-",
-  "MEX", "BBB+",        "BBB+",        "BBB",         "BBB",
-  "PAN", "BB+",         "BBB+",        "BBB",         "BBB-",
-  "PER", "BBB-",        "BBB+",        "BBB+",        "BBB-"
-)
+# SD or D = rating_sd_score (default 1; higher = better credit).
+# Main measure: the time-weighted mean rating of each sample = mean over the sample's trading days of the score in
+# force on each day (the full sample is the mean over all days). Robustness: the rating in force on the last day
+# of the sample. The association with intercentrality is measured on ranks (Spearman rho and Kendall tau-b) with
+# permutation p-values; the same is done with the mean EMBI spread, the market's own measure of credit risk.
+# Multiple comparisons: 5 samples (and 3 measures) are tested; Holm-adjusted p-values across the 5 samples are
+# reported. The samples are not independent (the full sample contains the four periods), and with 10 countries
+# a single country can move rho by a lot.
 cat("\n========== INTERCENTRALITY AND CREDIT RATINGS ==========\n")
+if (!file.exists(ratings_file)) stop("Ratings file not found: ", ratings_file, call. = FALSE)
+rating_hist <- read.csv(ratings_file, stringsAsFactors = FALSE, check.names = FALSE)
+if (!all(c("Code", "Date", "Rating") %in% names(rating_hist))) stop("The ratings file needs the columns Code, Date and Rating.", call. = FALSE)
+rating_hist$Date <- as.Date(rating_hist$Date)
+if (anyNA(rating_hist$Date)) stop("Dates in the ratings file must be yyyy-mm-dd.", call. = FALSE)
+rating_hist <- rating_hist[order(rating_hist$Code, rating_hist$Date), ]
 rating_scale <- c("AAA", "AA+", "AA", "AA-", "A+", "A", "A-", "BBB+", "BBB", "BBB-", "BB+", "BB", "BB-", "B+", "B", "B-", "CCC+", "CCC", "CCC-", "CC", "C")
-rating_score <- function(x) { sc <- 23 - match(x, rating_scale); sc[x %in% c("SD", "D")] <- 1; sc }
-bad_grades <- setdiff(unlist(ratings[, -1]), c(rating_scale, "SD", "D"))
+rating_score <- function(x) { sc <- 23 - match(x, rating_scale); sc[x %in% c("SD", "D")] <- rating_sd_score; sc }
+grade_of_score <- function(s) ifelse(round(s) < 2, "SD", rating_scale[pmin(21, 23 - round(s))])   # nearest grade to a mean score (label only)
+bad_grades <- setdiff(rating_hist$Rating, c(rating_scale, "SD", "D"))
 if (length(bad_grades) > 0) stop("Ratings not on the S&P scale: ", paste(bad_grades, collapse = ", "), call. = FALSE)
-rating_dates <- as.Date(names(ratings)[-1])
-rated <- intersect(countries, ratings$Code)
-if (length(rated) < 4) stop("Fewer than four countries have a rating; complete the ratings table in section 12.", call. = FALSE)
-if (length(setdiff(countries, rated)) > 0) cat("Countries without a rating (left out of this section):", paste(setdiff(countries, rated), collapse = ", "), "\n")
-# Each period takes the rating column closest to its last day
-period_end <- as.Date(sapply(periods, function(k) as.numeric(max(dates[samples[[k]]]))), origin = "1970-01-01")
-rating_col <- setNames(sapply(as.numeric(period_end), function(d) which.min(abs(as.numeric(rating_dates) - d))), periods)
-rating_gap <- abs(as.numeric(rating_dates[rating_col]) - as.numeric(period_end))
-cat("Rating date used for each period:\n"); print(data.frame(Period = periods, Period_end = period_end, Rating_date = rating_dates[rating_col], row.names = NULL))
-if (any(rating_gap > 92)) cat("NOTE: a period ends more than three months away from its rating date; add a column to the ratings table.\n")
-# Countries x samples: rating score, intercentrality and mean spread (bps)
-grade_per <- sapply(periods, function(k) ratings[[1 + rating_col[k]]][match(rated, ratings$Code)]); rownames(grade_per) <- rated
-score_per <- apply(grade_per, 2, rating_score); rownames(score_per) <- rated
-period_days <- sapply(samples[periods], sum)
-score_by_sample <- cbind(Full = as.vector(score_per %*% (period_days / sum(period_days))), score_per)
+if (any(duplicated(rating_hist[, c("Code", "Date")]))) stop("The ratings file has two rows for the same country and date.", call. = FALSE)
+covered <- names(which(sapply(split(rating_hist$Date, rating_hist$Code), min) <= min(dates)))   # history reaches back to the first date
+rated <- intersect(countries, covered)
+if (length(setdiff(countries, rated)) > 0) cat("Countries without a rating in force on the first date (left out of this section):", paste(setdiff(countries, rated), collapse = ", "), "\n")
+if (length(rated) < 4) stop("Fewer than four countries have a full rating history; complete the ratings file.", call. = FALSE)
+# Rating in force on each trading day (rows = dates of the daily changes, columns = countries)
+grade_daily <- sapply(rated, function(cc) { h <- rating_hist[rating_hist$Code == cc, ]; h$Rating[findInterval(as.numeric(dates), as.numeric(h$Date))] })
+score_daily <- apply(grade_daily, 2, rating_score)
+n_changes <- function(g) sum(g[-1] != g[-length(g)])
+end_idx <- sapply(samples, function(s) max(which(s)))
+rating_mean <- sapply(samples, function(s) colMeans(score_daily[s, , drop = FALSE]))          # countries x samples
+rating_end  <- sapply(samples, function(s) score_daily[max(which(s)), ])
+grade_end   <- sapply(samples, function(s) grade_daily[max(which(s)), ])
+rating_min  <- sapply(samples, function(s) apply(score_daily[s, , drop = FALSE], 2, min))
+rating_max  <- sapply(samples, function(s) apply(score_daily[s, , drop = FALSE], 2, max))
+rating_nchg <- sapply(samples, function(s) apply(grade_daily[s, , drop = FALSE], 2, n_changes))
+grade_min   <- sapply(samples, function(s) sapply(rated, function(cc) grade_daily[s, cc][which.min(score_daily[s, cc])]))   # lowest grade held
+grade_max   <- sapply(samples, function(s) sapply(rated, function(cc) grade_daily[s, cc][which.max(score_daily[s, cc])]))   # highest grade held
 ic_by_sample <- cbind(Full = setNames(katz_ggm_full$Intercentrality, katz_ggm_full$Country)[rated],
                       sapply(periods, function(k) { m <- meas_per[meas_per$Period == k, ]; setNames(m$Intercentrality, m$Country)[rated] }))
 level_bps <- 100 * as.matrix(spread_levels[-1, rated])                 # spread level on each date of the daily changes
@@ -1313,8 +1315,9 @@ spread_by_sample <- sapply(samples, function(s) colMeans(level_bps[s, , drop = F
 rating_country <- bind_rows(lapply(names(samples), function(k) tibble(
   Sample = k, Country = rated, Group = group_of[rated],
   Intercentrality = ic_by_sample[, k], IC_rank = rank(-ic_by_sample[, k], ties.method = "min"),
-  Rating = if (k == "Full") NA_character_ else grade_per[, k],
-  Rating_score = score_by_sample[, k], Rating_rank = rank(-score_by_sample[, k], ties.method = "min"),
+  Rating_score = rating_mean[, k], Rating_mean_grade = grade_of_score(rating_mean[, k]), Rating_rank = rank(-rating_mean[, k], ties.method = "min"),
+  Rating_min = grade_min[, k], Rating_max = grade_max[, k], Rating_min_score = rating_min[, k], Rating_max_score = rating_max[, k], Rating_changes = rating_nchg[, k],
+  Rating_end = grade_end[, k], Rating_end_score = rating_end[, k], Rating_end_rank = rank(-rating_end[, k], ties.method = "min"),
   Mean_spread = spread_by_sample[, k], Spread_rank = rank(-spread_by_sample[, k], ties.method = "min"))))
 # Spearman rho with a two-sided permutation p-value, and Kendall tau-b (both allow for ties)
 rank_cor <- function(x, y, B = B_perm) {
@@ -1326,34 +1329,52 @@ rank_cor <- function(x, y, B = B_perm) {
 set.seed(2026)
 rating_cor <- bind_rows(lapply(names(samples), function(k) {
   d <- rating_country[rating_country$Sample == k, ]
-  a <- rank_cor(d$Intercentrality, d$Rating_score); b <- rank_cor(d$Intercentrality, d$Mean_spread)
-  tibble(Sample = k, Label = unname(period_labels[k]), N = nrow(d), Rho_rating = a[["rho"]], P_rating = a[["p"]], Tau_rating = a[["tau"]],
+  a <- rank_cor(d$Intercentrality, d$Rating_score); e <- rank_cor(d$Intercentrality, d$Rating_end_score); b <- rank_cor(d$Intercentrality, d$Mean_spread)
+  tibble(Sample = k, Label = unname(period_labels[k]), N = nrow(d),
+         Rho_rating = a[["rho"]], P_rating = a[["p"]], Tau_rating = a[["tau"]],
+         Rho_rating_end = e[["rho"]], P_rating_end = e[["p"]], Tau_rating_end = e[["tau"]],
          Rho_spread = b[["rho"]], P_spread = b[["p"]], Tau_spread = b[["tau"]])
 }))
-cat("\nS&P long-term foreign-currency rating used in each period (typed-in table, checked against Trading Economics, countryeconomy and EMTA on 2026-12-12):\n")
-print(data.frame(Country = rated, grade_per, check.names = FALSE, row.names = NULL))
-cat("\nIntercentrality and credit quality by country, full sample (Rating_score = days-weighted mean of the period scores; rank 1 = most central / best rated / highest spread):\n")
-print(as.data.frame(rating_country %>% filter(Sample == "Full") %>% arrange(IC_rank) %>% select(-Sample, -Rating) %>% mutate(across(where(is.numeric), ~ round(.x, 2)))))
-cat("\nRank correlation between intercentrality and credit quality (Rho = Spearman, Tau = Kendall tau-b, P = two-sided permutation p-value):\n")
-cat("Rho_rating > 0: the more central countries are the better rated. Rho_spread > 0: the more central countries have the higher spreads.\n")
+rating_cor <- rating_cor %>% mutate(P_rating_holm = p.adjust(P_rating, "holm"), P_rating_end_holm = p.adjust(P_rating_end, "holm"), P_spread_holm = p.adjust(P_spread, "holm"))
+cat(sprintf("Ratings file: %s (%d rows, %d rating changes within the sample)\n", ratings_file, nrow(rating_hist), sum(rating_nchg[, "Full"])))
+cat("\nTime-weighted mean S&P rating of each sample (nearest grade; score in brackets) and number of rating changes:\n")
+print(data.frame(Country = rated, sapply(names(samples), function(k) sprintf("%s (%.1f) [%d]", grade_of_score(rating_mean[, k]), rating_mean[, k], rating_nchg[, k])), check.names = FALSE, row.names = NULL))
+cat("\nRating in force on the last day of each sample:\n")
+print(data.frame(Country = rated, grade_end, check.names = FALSE, row.names = NULL))
+cat("\nIntercentrality and credit quality by country, full sample (rank 1 = most central / best rated / highest spread):\n")
+print(as.data.frame(rating_country %>% filter(Sample == "Full") %>% arrange(IC_rank) %>% select(Country, Group, Intercentrality, IC_rank, Rating_score, Rating_mean_grade, Rating_rank, Rating_min, Rating_max, Rating_changes, Mean_spread, Spread_rank) %>% mutate(across(where(is.numeric), ~ round(.x, 2)))))
+cat("\nRank correlation between intercentrality and credit quality (Rho = Spearman, Tau = Kendall tau-b, P = two-sided permutation p-value, _holm = Holm-adjusted over the 5 samples):\n")
+cat("Rho_rating > 0: the more central countries are the better rated (time-weighted mean rating; _end = rating on the last day). Rho_spread > 0: the more central countries have the higher spreads.\n")
 print(as.data.frame(rating_cor %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
 
-# --- Figure: intercentrality rank against the rating, one panel per sample ---
+# --- Figure: intercentrality rank against the time-weighted mean rating, one panel per sample ---
+# Horizontal bar = lowest and highest rating held during the sample.
 fmt_p <- function(p) ifelse(is.na(p), "p = NA", ifelse(p < 0.001, "p < 0.001", sprintf("p = %.3f", p)))
 rating_facets <- setNames(sprintf("%s\nSpearman rho = %+.2f (%s)", period_labels[rating_cor$Sample], rating_cor$Rho_rating, fmt_p(rating_cor$P_rating)), rating_cor$Sample)
 rating_df <- with_group(rating_country %>% mutate(Facet = factor(rating_facets[Sample], levels = rating_facets)))
 grade_breaks <- seq(2, 20, by = 3)                                     # C, CCC, B, BB, BBB, A, AA
-g_rating <- ggplot(rating_df, aes(Rating_score, IC_rank, color = Group)) + geom_point(size = 2.6) +
+g_rating <- ggplot(rating_df, aes(Rating_score, IC_rank, color = Group)) +
+  geom_segment(aes(x = Rating_min_score, xend = Rating_max_score, yend = IC_rank), linewidth = 0.5, alpha = 0.55, show.legend = FALSE) + geom_point(size = 2.6) +
   geom_text_repel(aes(label = Country), color = "grey20", size = 3, seed = 1, max.overlaps = Inf, min.segment.length = 0.3, segment.color = "grey70", show.legend = FALSE) +
   facet_wrap(~ Facet, nrow = if (length(samples) > 5) 2 else 1) +
   scale_x_continuous(breaks = grade_breaks, labels = rating_scale[23 - grade_breaks], expand = expansion(mult = 0.12)) +
   scale_y_reverse(breaks = seq_along(rated), expand = expansion(mult = 0.08)) + scale_color_manual(values = plot_colours, name = NULL) +
   labs(title = "Intercentrality rank and sovereign credit rating",
        subtitle = "Intercentrality (Ballester et al., 2006) in the partial-correlation network of each sample; rank correlation with a permutation p-value",
-       x = "S&P long-term foreign-currency rating at the end of the period (full sample: days-weighted mean of the periods)", y = "Intercentrality rank (1 = most central)",
-       caption = "Ratings typed into the script (section 12) and checked against the S&P histories on Trading Economics, countryeconomy and EMTA (12 Dec 2026)") +
+       x = "S&P long-term foreign-currency rating, time-weighted mean over the sample (bar: lowest to highest rating held)", y = "Intercentrality rank (1 = most central)",
+       caption = sprintf("Full S&P rating history in %s (S&P Sovereign Ratings History to June 2021; Trading Economics, countryeconomy and press releases after). SD/D scored %g.", basename(ratings_file), rating_sd_score)) +
   base_theme + theme(panel.grid.minor = element_blank(), plot.subtitle = element_text(size = 9, color = "grey35"), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
 ggsave(fig("intercentrality_rating"), g_rating, width = 3.3 * min(5, length(samples)) + 0.5, height = if (length(samples) > 5) 9 else 5.4, dpi = 150, bg = "white")
+
+# --- Figure: rating history of each country (step function of the score) ---
+hist_df <- with_group(bind_rows(lapply(rated, function(cc) tibble(Date = dates, Country = cc, Score = score_daily[, cc]))) %>% mutate(Group = group_of[Country]))
+g_rhist <- ggplot(hist_df, aes(Date, Score, color = Group)) + crisis_bands() + geom_step(linewidth = 0.7) + cut_lines() +
+  geom_hline(yintercept = 12.5, linetype = "dotted", color = "grey40") +
+  facet_wrap(~ Country, ncol = 5) + scale_color_manual(values = plot_colours, name = NULL) +
+  scale_y_continuous(breaks = c(rating_sd_score, grade_breaks[-1]), labels = c("SD", rating_scale[23 - grade_breaks[-1]]), expand = band_room) +
+  labs(title = "S&P long-term foreign-currency sovereign rating", subtitle = "Dotted line: investment-grade threshold (BBB-/BB+)",
+       x = NULL, y = NULL, caption = band_note) + base_theme + theme(panel.grid.minor = element_blank(), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
+ggsave(fig("rating_history"), g_rhist, width = 13, height = 6.5, dpi = 150, bg = "white")
 
 # ------------------------------------------------------------
 # 13. Export
@@ -1364,6 +1385,7 @@ w(dy_full, "spillover_paises.csv"); w(group_stats, "grupos_correlacao_spillover.
 w(sens_spill, "spillover_sensibilidade_paises.csv"); w(roll_grp, "rolling_grupos.csv"); w(roll_grp_summary, "rolling_grupos_resumo.csv")
 if (has_vix) w(vix_effect, "vix_efeito_var.csv")
 w(rating_country, "rating_intercentrality_countries.csv"); w(rating_cor, "rating_intercentrality_correlation.csv")
+w(data.frame(Date = dates, grade_daily, check.names = FALSE), "rating_daily.csv")
 w(data.frame(Period = names(samples), Label = unname(period_labels), Start = as.Date(sapply(samples, function(s) as.numeric(min(dates[s]))), origin = "1970-01-01"), End = as.Date(sapply(samples, function(s) as.numeric(max(dates[s]))), origin = "1970-01-01"), Days = sapply(samples, sum)), "periodos.csv")
 w(data.frame(Receiver = rownames(fevd$Full), round(fevd$Full, 4), check.names = FALSE), "fevd_todos.csv")
 w(data.frame(Receiver = rownames(fevd_fig8), round(fevd_fig8, 4), check.names = FALSE), "fevd_fig8.csv")
