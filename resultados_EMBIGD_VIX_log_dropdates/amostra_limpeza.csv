@@ -1,7 +1,0 @@
-"Step","Rows","Series"
-"Excel read (daily spread series)",6983,12
-"Dates with missing values removed",6983,12
-"Dates with no change in any country removed",4770,12
-"Daily changes used in the analysis",4763,12
-"Daily changes removed (drop_dates)",6,12
-"Dates kept on which the VIX had no quote (last value carried forward)",4,1

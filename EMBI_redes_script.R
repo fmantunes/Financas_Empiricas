@@ -1301,6 +1301,9 @@ ggsave(fig("rolling_grupos"), g_roll_grp, width = 12, height = 10, dpi = 150, bg
 #   - after 30 June 2021: Trading Economics and countryeconomy.com, and every change of the rating against a press
 #     report or an official release (URL in the file). Ecuador's upgrade to B on 2026-08-13 is missing from
 #     countryeconomy but confirmed by Ecuador's Ministry of Economy and Finance (bulletin 101).
+#     Uruguay after 2021 is checked against the S&P reports listed by Uruguay's Debt Management Unit. Venezuela's
+#     ratings were withdrawn by S&P on 2021-09-20 (row with Rating = NR): Venezuela enters only the samples that
+#     end before that date.
 # Each action counts from its own date (S&P often publishes after the close, so the market may react the next day).
 # Score: AAA = 22, AA+ = 21, ..., BBB- = 13 (lowest investment grade), BB+ = 12, ..., CCC- = 4, CC = 3, C = 2,
 # SD or D = rating_sd_score (default 1; higher = better credit).
@@ -1309,7 +1312,7 @@ ggsave(fig("rolling_grupos"), g_roll_grp, width = 12, height = 10, dpi = 150, bg
 # of the sample. The association with intercentrality is measured on ranks (Spearman rho and Kendall tau-b) with
 # permutation p-values; the same is done with the mean EMBI spread, the market's own measure of credit risk.
 # Multiple comparisons: 5 samples (and 3 measures) are tested; Holm-adjusted p-values across the 5 samples are
-# reported. The samples are not independent (the full sample contains the four periods), and with 10 countries
+# reported. The samples are not independent (the full sample contains the four periods), and with about ten countries
 # a single country can move rho by a lot.
 cat("\n========== INTERCENTRALITY AND CREDIT RATINGS ==========\n")
 if (!file.exists(ratings_file)) stop("Ratings file not found: ", ratings_file, call. = FALSE)
@@ -1319,9 +1322,10 @@ rating_hist$Date <- as.Date(rating_hist$Date)
 if (anyNA(rating_hist$Date)) stop("Dates in the ratings file must be yyyy-mm-dd.", call. = FALSE)
 rating_hist <- rating_hist[order(rating_hist$Code, rating_hist$Date), ]
 rating_scale <- c("AAA", "AA+", "AA", "AA-", "A+", "A", "A-", "BBB+", "BBB", "BBB-", "BB+", "BB", "BB-", "B+", "B", "B-", "CCC+", "CCC", "CCC-", "CC", "C")
-rating_score <- function(x) { sc <- 23 - match(x, rating_scale); sc[x %in% c("SD", "D")] <- rating_sd_score; sc }
+rating_score <- function(x) { sc <- 23 - match(x, rating_scale); sc[x %in% c("SD", "D")] <- rating_sd_score; sc }   # "NR" (rating withdrawn) has no score: NA
 grade_of_score <- function(s) ifelse(round(s) < 2, "SD", rating_scale[pmin(21, 23 - round(s))])   # nearest grade to a mean score (label only)
-bad_grades <- setdiff(rating_hist$Rating, c(rating_scale, "SD", "D"))
+bad_grades <- setdiff(rating_hist$Rating, c(rating_scale, "SD", "D", "NR"))
+if (any(rating_hist$Rating == "NR")) cat("Ratings withdrawn (NR) within the file for:", paste(unique(rating_hist$Code[rating_hist$Rating == "NR"]), collapse = ", "), "- left out of the samples with unrated days\n")
 if (length(bad_grades) > 0) stop("Ratings not on the S&P scale: ", paste(bad_grades, collapse = ", "), call. = FALSE)
 if (any(duplicated(rating_hist[, c("Code", "Date")]))) stop("The ratings file has two rows for the same country and date.", call. = FALSE)
 covered <- names(which(sapply(split(rating_hist$Date, rating_hist$Code), min) <= min(dates)))   # history reaches back to the first date
@@ -1339,19 +1343,21 @@ grade_end   <- sapply(samples, function(s) grade_daily[max(which(s)), ])
 rating_min  <- sapply(samples, function(s) apply(score_daily[s, , drop = FALSE], 2, min))
 rating_max  <- sapply(samples, function(s) apply(score_daily[s, , drop = FALSE], 2, max))
 rating_nchg <- sapply(samples, function(s) apply(grade_daily[s, , drop = FALSE], 2, n_changes))
-grade_min   <- sapply(samples, function(s) sapply(rated, function(cc) grade_daily[s, cc][which.min(score_daily[s, cc])]))   # lowest grade held
-grade_max   <- sapply(samples, function(s) sapply(rated, function(cc) grade_daily[s, cc][which.max(score_daily[s, cc])]))   # highest grade held
+grade_min   <- sapply(samples, function(s) sapply(rated, function(cc) { g <- grade_daily[s, cc][which.min(score_daily[s, cc])]; if (length(g) == 1) g else NA_character_ }))   # lowest grade held
+grade_max   <- sapply(samples, function(s) sapply(rated, function(cc) { g <- grade_daily[s, cc][which.max(score_daily[s, cc])]; if (length(g) == 1) g else NA_character_ }))   # highest grade held
 ic_by_sample <- cbind(Full = setNames(katz_ggm_full$Intercentrality, katz_ggm_full$Country)[rated],
                       sapply(periods, function(k) { m <- meas_per[meas_per$Period == k, ]; setNames(m$Intercentrality, m$Country)[rated] }))
 level_bps <- 100 * as.matrix(spread_levels[match(dates, spread_levels$Date), rated])   # spread level (bps) on each date of the daily changes
 spread_by_sample <- sapply(samples, function(s) colMeans(level_bps[s, , drop = FALSE]))
-rating_country <- bind_rows(lapply(names(samples), function(k) tibble(
-  Sample = k, Country = rated, Group = group_of[rated],
-  Intercentrality = ic_by_sample[, k], IC_rank = rank(-ic_by_sample[, k], ties.method = "min"),
-  Rating_score = rating_mean[, k], Rating_mean_grade = grade_of_score(rating_mean[, k]), Rating_rank = rank(-rating_mean[, k], ties.method = "min"),
-  Rating_min = grade_min[, k], Rating_max = grade_max[, k], Rating_min_score = rating_min[, k], Rating_max_score = rating_max[, k], Rating_changes = rating_nchg[, k],
-  Rating_end = grade_end[, k], Rating_end_score = rating_end[, k], Rating_end_rank = rank(-rating_end[, k], ties.method = "min"),
-  Mean_spread = spread_by_sample[, k], Spread_rank = rank(-spread_by_sample[, k], ties.method = "min"))))
+# A country enters a sample only if it has a rating on every day of that sample: a withdrawn rating ("NR") is missing,
+# not a grade, so the country is left out of the samples that contain unrated days (no value is imputed).
+rating_country <- bind_rows(lapply(names(samples), function(k) { ok <- rated[!is.na(rating_mean[, k])]; tibble(
+  Sample = k, Country = ok, Group = group_of[ok],
+  Intercentrality = ic_by_sample[ok, k], IC_rank = rank(-ic_by_sample[ok, k], ties.method = "min"),
+  Rating_score = rating_mean[ok, k], Rating_mean_grade = grade_of_score(rating_mean[ok, k]), Rating_rank = rank(-rating_mean[ok, k], ties.method = "min"),
+  Rating_min = grade_min[ok, k], Rating_max = grade_max[ok, k], Rating_min_score = rating_min[ok, k], Rating_max_score = rating_max[ok, k], Rating_changes = rating_nchg[ok, k],
+  Rating_end = grade_end[ok, k], Rating_end_score = rating_end[ok, k], Rating_end_rank = rank(-rating_end[ok, k], ties.method = "min"),
+  Mean_spread = spread_by_sample[ok, k], Spread_rank = rank(-spread_by_sample[ok, k], ties.method = "min")) }))
 # Spearman rho with a two-sided permutation p-value, and Kendall tau-b (both allow for ties)
 rank_cor <- function(x, y, B = B_perm) {
   if (sd(x) == 0 || sd(y) == 0) return(c(rho = NA_real_, p = NA_real_, tau = NA_real_))
