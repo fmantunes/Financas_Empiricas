@@ -7,8 +7,9 @@
 # dictionary (section 2) that exist in the workbook; missing ones are reported and ignored.
 # The composite indices Global and Latin (and the VIX) are left out of the network
 # so that aggregates are not mixed with their own member countries.
-# The analysis uses daily changes in spreads in basis points (bps),
-# not percentage price returns.
+# The analysis uses daily changes in the spreads. The main specification (transformation = "log") uses daily
+# log changes, 100 * [ln S_t - ln S_(t-1)], in percent; the robustness specification (transformation = "bps")
+# uses daily first differences in basis points. Neither is a percentage price return.
 # Default input: the workbook named in input_file below.
 # Outputs: subfolder aula4_embi next to the workbook.
 # Figure 1 (spread levels) comes in three panels: A = South America, B = Central and North
@@ -40,9 +41,25 @@ suppressPackageStartupMessages({
 set.seed(123)
 t_start <- Sys.time()
 
-input_file  <- "D:/fabio/teste/Financas_Empiricas/EMBIGD_VIX_2026-dez-10.xlsx"
-out_dir  <- file.path(dirname(input_file), "resultados_EMBIGD_VIX")
+input_file  <- Sys.getenv("EMBI_INPUT", "D:/fabio/teste/Financas_Empiricas/EMBIGD_VIX_2026-dez-10.xlsx")   # the environment variable, if set, replaces the default path
+# Transformation of the spreads: "log" = daily log changes in percent (proportional moves; main specification);
+# "bps" = daily first differences in basis points (absolute moves, dominated by the high-spread countries; robustness).
+transformation    <- Sys.getenv("EMBI_TRANSFORMATION", "log")
+# Robustness switches (both empty in the baseline):
+#   exclude_countries = country codes removed from every analysis, e.g. c("VEN");
+#   drop_dates        = dates whose daily change is removed from every analysis (for example the days on which a
+#                       restructured debt enters the index and the spread jumps mechanically), e.g. as.Date("2020-09-10").
+exclude_countries <- character(0)
+drop_dates        <- as.Date(character(0))
+if (nzchar(Sys.getenv("EMBI_EXCLUDE")))    exclude_countries <- strsplit(Sys.getenv("EMBI_EXCLUDE"), ",")[[1]]
+if (nzchar(Sys.getenv("EMBI_DROP_DATES"))) drop_dates <- as.Date(strsplit(Sys.getenv("EMBI_DROP_DATES"), ",")[[1]])
+stopifnot(transformation %in% c("log", "bps"), !anyNA(drop_dates))
+# Output folder: resultados_EMBIGD_VIX for bps (as before) and resultados_EMBIGD_VIX_log for log changes; out_suffix names a variant
+out_suffix <- Sys.getenv("EMBI_OUT_SUFFIX", "")
+out_dir  <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", out_suffix))
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
+chg_unit  <- if (transformation == "log") "log changes, %" else "bps"            # unit of the daily changes, for labels
+chg_label <- if (transformation == "log") "Daily log change (%)" else "Daily change (bps)"
 
 # Sample and periods. Two crises are periods of their own: the 2007-2009 global financial crisis (GFC), from the
 # first date of the sample to gfc_end (30 June 2009, the end of the US recession by the NBER dating), and the
@@ -125,6 +142,11 @@ if (length(missing_countries) > 0) {
   cat("Dictionary countries missing from the workbook (ignored):", paste(missing_countries, collapse = ", "), "\n")
   dictionary <- dictionary[dictionary$Column %in% names(raw_data), ]
 }
+if (length(exclude_countries) > 0) {
+  if (!all(exclude_countries %in% dictionary$Code)) stop("exclude_countries has codes that are not in the workbook: ", paste(setdiff(exclude_countries, dictionary$Code), collapse = ", "), call. = FALSE)
+  cat("Countries excluded from every analysis (exclude_countries):", paste(exclude_countries, collapse = ", "), "\n")
+  dictionary <- dictionary[!dictionary$Code %in% exclude_countries, ]
+}
 if (nrow(dictionary) < 3) stop("The workbook has fewer than three dictionary countries. Columns found: ", paste(names(raw_data), collapse = ", "), call. = FALSE)
 if (length(unique(dictionary$Group)) < 2) stop("The group analysis needs countries in both groups (South America and Central and North America).", call. = FALSE)
 panel_data <- raw_data %>%
@@ -188,12 +210,23 @@ names(group_int) <- countries
 # 3. Daily changes, periods and correlation matrices
 # ------------------------------------------------------------
 cat("\n========== SPREAD CHANGES, PERIODS AND CORRELATIONS ==========\n")
-# Values in the workbook are percentage points (e.g. 3.5 = 350 bps); scale first differences to basis points.
-spread_changes <- spread_levels %>% mutate(across(-Date, ~ 100 * c(NA_real_, diff(.x)))) %>% slice(-1)
+# Values in the workbook are percentage points (e.g. 3.5 = 350 bps). "bps": first differences scaled to basis points;
+# "log": log changes scaled to percent (the levels must be strictly positive).
+cat("Transformation of the spreads:", if (transformation == "log") "daily log changes (%)" else "daily first differences (bps)", "\n")
+if (transformation == "log" && any(as.matrix(spread_levels[, -1]) <= 0)) stop("Log changes need strictly positive spreads.", call. = FALSE)
+change_of <- function(x) if (transformation == "log") 100 * c(NA_real_, diff(log(x))) else 100 * c(NA_real_, diff(x))
+spread_changes <- spread_levels %>% mutate(across(-Date, change_of)) %>% slice(-1)
+vix_change <- if (has_vix) diff(vix_level) else NULL                    # daily change in the VIX (points), on the dates of the daily changes
+# Robustness: remove the daily changes of the dates in drop_dates (the levels, and so the neighbouring changes, are untouched)
+if (length(drop_dates) > 0) {
+  hit <- spread_changes$Date %in% drop_dates
+  cat(sprintf("Daily changes removed (drop_dates): %d of the %d dates requested are in the sample: %s\n", sum(hit), length(drop_dates), paste(format(spread_changes$Date[hit]), collapse = ", ")))
+  spread_changes <- spread_changes[!hit, ]; if (has_vix) vix_change <- vix_change[!hit]
+}
 dates   <- spread_changes$Date
 R_all   <- as.matrix(spread_changes[, -1])
 n_ret   <- nrow(R_all)
-Z_vix   <- if (has_vix) matrix(diff(vix_level), ncol = 1, dimnames = list(NULL, "dVIX")) else NULL   # daily change in the VIX (points), on the same dates
+Z_vix   <- if (has_vix) matrix(vix_change, ncol = 1, dimnames = list(NULL, "dVIX")) else NULL   # daily change in the VIX (points), on the same dates
 zsub    <- function(i) if (is.null(Z_vix)) NULL else Z_vix[i, , drop = FALSE]
 # Periods: boundaries at the end of the GFC, at the start and end of the COVID-19 crisis and at extra_cutoffs.
 # Intervals without observations are dropped, and the codes P1, P2, ... follow time order.
@@ -280,8 +313,8 @@ fig2_ncol <- min(5, n_countries); fig2_rows <- ceiling(n_countries / fig2_ncol)
 g_fig2 <- ggplot(changes_long, aes(Date, Change)) + crisis_bands(size = 2.4) + geom_hline(yintercept = 0, color = "grey75", linewidth = 0.3) +
   geom_line(color = country_palette[1], linewidth = 0.3) +
   facet_wrap(~ Country, ncol = fig2_ncol, scales = "free_y") + scale_y_continuous(labels = fmt_num, expand = band_room) +
-  labs(title = "Figure 2: daily changes in EMBI spreads (bps)", subtitle = "Each country on its own vertical axis",
-       x = NULL, y = "Daily change (bps)", caption = band_note) +
+  labs(title = sprintf("Figure 2: daily changes in EMBI spreads (%s)", chg_unit), subtitle = "Each country on its own vertical axis",
+       x = NULL, y = chg_label, caption = band_note) +
   series_theme + theme(plot.title = element_text(face = "bold", size = 13), axis.text.x = element_text(size = 7), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
 ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 2.8 * fig2_ncol + 0.5, height = 2.5 * fig2_rows + 1.4, dpi = 150, bg = "white")
 
@@ -345,7 +378,7 @@ cor_long <- as.data.frame(as.table(C_full)) %>% setNames(c("Bi", "Bj", "Rho")) %
 g_heat <- ggplot(cor_long, aes(Bj, Bi, fill = Rho)) + geom_tile(color = "white") +
   geom_text(aes(label = sprintf("%.2f", Rho)), size = 2.2) +
   scale_fill_gradient(low = "#fdf2e9", high = "#c0392b", limits = c(min(C_full[lower.tri(C_full)]), 1), name = expression(rho)) +
-  labs(title = "Correlation of daily spread changes (bps), sovereign countries (full sample)",
+  labs(title = sprintf("Correlation of daily spread changes (%s), sovereign countries (full sample)", chg_unit),
        subtitle = "Order: South America; Central and North America", x = NULL, y = NULL) +
   base_theme + theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1, size = 9,
                                           color = group_colours[group_of[country_order]]),
@@ -1101,7 +1134,7 @@ if (has_vix) {
   d0 <- var_data(R_all, p_var); U0 <- var_ols(d0$Yt, d0$X, p_var)$U; tss <- colSums(scale(dv$Yt, scale = FALSE)^2)
   vix_effect <- tibble(Country = countries, Group = group_of[countries], Coef_VIX = Bv[jz, ], t_OLS = Bv[jz, ] / sqrt(XtXi[jz, jz] * colSums(Uv^2) / (nrow(Uv) - ncol(dv$X))),
                        R2_without_VIX = 1 - colSums(U0^2) / tss, R2_with_VIX = 1 - colSums(Uv^2) / tss)
-  cat("\nEffect of the VIX in each VAR equation (Coef_VIX = bps of spread per VIX point on the same day):\n")
+  cat(sprintf("\nEffect of the VIX in each VAR equation (Coef_VIX = %s of spread per VIX point on the same day):\n", if (transformation == "log") "percent (log change)" else "bps"))
   print(as.data.frame(vix_effect %>% mutate(across(where(is.numeric), ~ round(.x, 3)))))
   cat(sprintf("Total spillover index without the VIX control: %.1f%%\n", spill_stat(fevd_of(R_all, p_var))["Total"]))
 }
@@ -1310,7 +1343,7 @@ grade_min   <- sapply(samples, function(s) sapply(rated, function(cc) grade_dail
 grade_max   <- sapply(samples, function(s) sapply(rated, function(cc) grade_daily[s, cc][which.max(score_daily[s, cc])]))   # highest grade held
 ic_by_sample <- cbind(Full = setNames(katz_ggm_full$Intercentrality, katz_ggm_full$Country)[rated],
                       sapply(periods, function(k) { m <- meas_per[meas_per$Period == k, ]; setNames(m$Intercentrality, m$Country)[rated] }))
-level_bps <- 100 * as.matrix(spread_levels[-1, rated])                 # spread level on each date of the daily changes
+level_bps <- 100 * as.matrix(spread_levels[match(dates, spread_levels$Date), rated])   # spread level (bps) on each date of the daily changes
 spread_by_sample <- sapply(samples, function(s) colMeans(level_bps[s, , drop = FALSE]))
 rating_country <- bind_rows(lapply(names(samples), function(k) tibble(
   Sample = k, Country = rated, Group = group_of[rated],
@@ -1406,6 +1439,25 @@ w(tibble(Country = names(pf_full$w), Weight = pf_full$w, Weight_corr = pf_full_c
 w(res_per, "resumo_periodos.csv"); w(meas_per, "medidas_periodos.csv"); w(transitions, "transicoes_periodos.csv"); w(top5, "top5_periodos.csv")
 w(roll, "rolling_redes.csv"); w(roll_summary, "rolling_resumo.csv"); w(central_freq, "rolling_central.csv")
 w(sens_cor, "sensibilidade_dependencia.csv"); w(sens_threshold, "sensibilidade_limiar.csv"); w(sens_katz, "sensibilidade_katz.csv")
+
+# Tables for the paper: descriptive statistics by country, full-sample correlation matrix, sample construction and VAR diagnostics
+skew_of <- function(x) mean((x - mean(x))^3) / mean((x - mean(x))^2)^1.5
+kurt_of <- function(x) mean((x - mean(x))^4) / mean((x - mean(x))^2)^2
+lev_bps <- 100 * as.matrix(spread_levels[, countries])                      # spread levels in basis points, on the dates kept
+w(tibble(Country = countries, Group = group_of[countries],
+         Level_mean = colMeans(lev_bps), Level_median = apply(lev_bps, 2, median), Level_sd = apply(lev_bps, 2, sd), Level_min = apply(lev_bps, 2, min), Level_max = apply(lev_bps, 2, max),
+         Level_first = lev_bps[1, ], Level_last = lev_bps[nrow(lev_bps), ],
+         Change_mean = colMeans(R_all), Change_sd = apply(R_all, 2, sd), Change_skewness = apply(R_all, 2, skew_of), Change_kurtosis = apply(R_all, 2, kurt_of),
+         Change_min = apply(R_all, 2, min), Date_change_min = format(dates[apply(R_all, 2, which.min)]), Change_max = apply(R_all, 2, max), Date_change_max = format(dates[apply(R_all, 2, which.max)]),
+         Share_zero_changes = colMeans(R_all == 0), Transformation = transformation), "descritivas_paises.csv")
+write.csv(round(C_full, 6), file.path(out_dir, "correlacao_completa.csv"))
+w(bind_rows(cleaning_log %>% mutate(Rows = as.numeric(Rows), Series = as.numeric(Series)),
+            tibble(Step = "Daily changes used in the analysis", Rows = n_ret, Series = n_countries),
+            tibble(Step = "Daily changes removed (drop_dates)", Rows = length(drop_dates), Series = n_countries),
+            tibble(Step = "Dates kept on which the VIX had no quote (last value carried forward)", Rows = if (has_vix) n_vix_missing else NA_real_, Series = 1)), "amostra_limpeza.csv")
+w(bind_rows(tibble(Item = paste0("BIC_lag_", seq_along(bic)), Value = as.numeric(bic)),
+            tibble(Item = c("Lag_used", "Horizon_days", "Total_no_VIX_full"), Value = c(p_var, var_H, if (has_vix) unname(spill_stat(fevd_of(R_all, p_var))["Total"]) else NA_real_)),
+            tibble(Item = paste0("Max_root_", names(fevd)), Value = as.numeric(sapply(fevd, attr, "root")))), "var_diagnostico.csv")
 
 # Supporting LaTeX tables (xtable)
 print(xtable(ranks_full %>% select(Country, Group, Mean_rank, starts_with("r_")) %>% mutate(Mean_rank = round(Mean_rank, 1)), digits = 0),
