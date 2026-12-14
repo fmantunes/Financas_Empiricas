@@ -111,6 +111,31 @@ if (is.numeric(raw_data$Date)) {
   raw_data$Date <- as.Date(raw_data$Date)
 }
 
+# Corrections of single values of the workbook. data_corrections.csv (next to the workbook; EMBI_CORRECTIONS=none
+# disables it, or gives another file) has one row per corrected value: workbook column, date, value in the workbook
+# and rule. Rule "mean_adjacent": the value is replaced by the mean of the values on the previous and the next row of
+# the workbook. The script stops if the value in the workbook is not the one listed, so a new workbook is never
+# corrected silently. The corrections applied are written to data_corrections_applied.csv in the output folder.
+corrections_file <- Sys.getenv("EMBI_CORRECTIONS", file.path(dirname(input_file), "data_corrections.csv"))
+if (!identical(corrections_file, "none")) {
+  if (!file.exists(corrections_file)) stop("Corrections file not found: ", corrections_file, " (set EMBI_CORRECTIONS=none to use the workbook as it is)", call. = FALSE)
+  corr_rows <- read.csv(corrections_file, stringsAsFactors = FALSE)
+  raw_data <- raw_data[order(raw_data$Date), ]
+  corr_log <- NULL
+  for (k in seq_len(nrow(corr_rows))) {
+    col_k <- corr_rows$Column[k]; i_k <- which(raw_data$Date == as.Date(corr_rows$Date[k]))
+    stopifnot(col_k %in% names(raw_data), length(i_k) == 1, i_k > 1, i_k < nrow(raw_data), corr_rows$Rule[k] == "mean_adjacent",
+              abs(as.numeric(raw_data[[col_k]][i_k]) - corr_rows$Raw_value[k]) < 1e-9)
+    nb <- as.numeric(raw_data[[col_k]][c(i_k - 1, i_k + 1)])
+    corr_log <- rbind(corr_log, data.frame(Column = col_k, Date = corr_rows$Date[k], Raw_value = corr_rows$Raw_value[k],
+                                           Previous_date = format(raw_data$Date[i_k - 1]), Previous_value = nb[1],
+                                           Next_date = format(raw_data$Date[i_k + 1]), Next_value = nb[2], Corrected_value = mean(nb)))
+    raw_data[[col_k]][i_k] <- mean(nb)
+  }
+  cat("\nCorrected values (", corrections_file, "):\n", sep = ""); print(corr_log)
+  write.csv(corr_log, file.path(out_dir, "data_corrections_applied.csv"), row.names = FALSE)
+}
+
 # Individual countries and geographic sub-region. The composite indices in the
 # workbook do not enter the country correlation matrix.
 dictionary <- tribble(

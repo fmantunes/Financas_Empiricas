@@ -1,0 +1,2 @@
+Column,Date,Raw_value,Rule,Note
+Uruguay,2025-10-23,0.41335,mean_adjacent,"Possible error in the source: 69 bps on 22 Oct 2025, 41 bps on 23 Oct, 63 bps on 24 Oct; not verified at the source; other sources flag the value as a possible error (author, 14 Dec 2026)"

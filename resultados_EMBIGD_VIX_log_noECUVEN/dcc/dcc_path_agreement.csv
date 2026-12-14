@@ -1,6 +1,6 @@
 "Comparison","Correlation","Mean_abs_diff","N"
-"Rolling raw vs DCC (mean over the same window)",0.926558295287565,0.0335604245458055,904
-"Rolling raw vs cDCC (mean over the same window)",0.934758505045633,0.0367643245658234,904
-"Rolling raw vs rolling on standardized residuals",0.968578864253911,0.0156960093173471,904
-"Rolling raw vs DCC on the last day of the window",0.797499845554435,0.0402105800547788,904
-"Daily DCC vs daily cDCC (mean correlation)",0.991528278537097,0.00946485933133368,4769
+"Rolling raw vs DCC (mean over the same window)",0.930858379252995,0.0320336292477927,904
+"Rolling raw vs cDCC (mean over the same window)",0.938104774425924,0.0351914266225857,904
+"Rolling raw vs rolling on standardized residuals",0.968030381952608,0.0151411632453664,904
+"Rolling raw vs DCC on the last day of the window",0.771731563635084,0.0415016922894855,904
+"Daily DCC vs daily cDCC (mean correlation)",0.992135820039602,0.00852721779647745,4769

@@ -21,11 +21,12 @@ The scripts write next to the workbook, in `resultados_EMBIGD_VIX` + `_log` (log
 
 | Folder | Specification | Used by the paper |
 |---|---|---|
-| `resultados_EMBIGD_VIX_log_noVEN/` | **Baseline**: 11 countries (no Venezuela), daily log changes, raw data, VIX as exogenous control in the VAR | Sections 3 to 5, first column of Table 6 |
+| `resultados_EMBIGD_VIX_log_noVEN/` | **Baseline**: 11 countries (no Venezuela), daily log changes, data as delivered except one corrected value (see below), VIX as exogenous control in the VAR | Sections 3 to 5, first column of Table 6 |
 | `resultados_EMBIGD_VIX_log_noVEN/dcc/` | Baseline, AR(1)-GARCH(1,1)-t, DCC, cDCC | Table 10, Panel B of Table 11 |
 | `resultados_EMBIGD_VIX_log_noVEN/dcc_const/` | Same with a constant mean in the GARCH models | One sentence of Section 6 (Ljung-Box rejections) |
 | `resultados_EMBIGD_VIX_log_noECUVEN/dcc/` | 10 countries (no Ecuador, no Venezuela), AR(1)-GARCH, DCC, cDCC | Panel A of Table 11, Table 12, Figure 6 |
-| `resultados_EMBIGD_VIX_log_noVEN_nojumps/` | Baseline without the daily changes of 30 Jun 2009, 10 Sep 2020, 23 and 24 Oct 2025 | Second column of Table 6, Section 6 |
+| `resultados_EMBIGD_VIX_log_noVEN_nojumps/` | Baseline without the daily changes of 30 Jun 2009 and 10 Sep 2020 | Second column of Table 6, Section 6 |
+| `resultados_EMBIGD_VIX_log_noVEN_rawURY/` | Baseline on the uncorrected workbook (`EMBI_CORRECTIONS=none`; only the CSV files are kept) | Footnote of Section 3.2 and one sentence of Section 5.6 |
 | `resultados_EMBIGD_VIX_noVEN/` | 11 countries, first differences in basis points | Third column of Table 6 |
 | `resultados_EMBIGD_VIX_log/` | 12 countries (with Venezuela), log changes | Fourth column of Table 6 |
 | `resultados_EMBIGD_VIX_log_noVEN_block10/`, `..._block40/` | Baseline with bootstrap blocks of 10 and 40 days (only the CSV files are kept in the repository) | "Other checks" in Section 6 |
@@ -62,7 +63,7 @@ R (the results in the repository were produced with R 4.3.3) with readxl, dplyr,
 
 ```sh
 export EMBI_INPUT="$PWD/EMBIGD_VIX_2026-dez-10.xlsx"
-J=2009-06-30,2020-09-10,2025-10-23,2025-10-24
+J=2009-06-30,2020-09-10
 
 # Baseline and its volatility filters
 EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN Rscript EMBI_redes_script.R
@@ -78,6 +79,7 @@ Rscript EMBI_redes_script.R                      # 12 countries, log changes
 Rscript EMBI_dcc_robustness.R
 EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_block10 EMBI_BOOT_BLOCK=10 Rscript EMBI_redes_script.R
 EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_block40 EMBI_BOOT_BLOCK=40 Rscript EMBI_redes_script.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_rawURY EMBI_CORRECTIONS=none Rscript EMBI_redes_script.R   # uncorrected data
 
 # Numbers, tables and PDF
 cd paper
@@ -88,6 +90,10 @@ python3 make_docx.py                 # Word version (needs pandoc 3 and python-d
 
 `make_paper_inputs.R` stops with an error if a new run contradicts a statement that the paper makes in words. The bootstrap and the random networks use fixed seeds; the null-model statistics and the communities can still differ in the first decimal on another version of R or igraph.
 
-Switches (environment variables): `EMBI_INPUT` (workbook), `EMBI_TRANSFORMATION` (`log` or `bps`), `EMBI_EXCLUDE` (country codes), `EMBI_DROP_DATES` (dates whose daily change is left out), `EMBI_OUT_SUFFIX` (suffix of the result folder), `EMBI_BOOT_BLOCK` (bootstrap block length, default 20), `EMBI_GARCH_MEAN` (`ar1`, default, or `const`).
+Switches (environment variables): `EMBI_INPUT` (workbook), `EMBI_TRANSFORMATION` (`log` or `bps`), `EMBI_EXCLUDE` (country codes), `EMBI_DROP_DATES` (dates whose daily change is left out), `EMBI_OUT_SUFFIX` (suffix of the result folder), `EMBI_BOOT_BLOCK` (bootstrap block length, default 20), `EMBI_GARCH_MEAN` (`ar1`, default, or `const`), `EMBI_CORRECTIONS` (corrections file, default `data_corrections.csv` next to the workbook; `none` uses the workbook as delivered).
+
+## Data correction
+
+`data_corrections.csv` lists the values of the workbook that the scripts replace before any computation. It holds one row: Uruguay on 23 Oct 2025, 0.41335 in the workbook (41 bps, between 69 bps on 22 Oct and 63 bps on 24 Oct), replaced by the mean of the previous and the next row of the workbook, 0.66189 (66 bps). The author decided this on 14 Dec 2026 because the value appears to be an error in the source; it could not be verified at the source. Each script checks that the workbook still holds the listed raw value, applies the rule `mean_adjacent`, and writes what it changed to `data_corrections_applied.csv` in the result folder. The workbook itself is not modified.
 
 The Word file is a conversion: `paper.tex` remains the source. Edits made in Word are not carried back to the LaTeX file, and running `make_docx.py` again overwrites `paper.docx`.
