@@ -33,7 +33,14 @@ drop_dates        <- as.Date(character(0))                         # dates whose
 if (nzchar(Sys.getenv("EMBI_EXCLUDE")))    exclude_countries <- strsplit(Sys.getenv("EMBI_EXCLUDE"), ",")[[1]]
 if (nzchar(Sys.getenv("EMBI_DROP_DATES"))) drop_dates <- as.Date(strsplit(Sys.getenv("EMBI_DROP_DATES"), ",")[[1]])
 out_suffix <- Sys.getenv("EMBI_OUT_SUFFIX", "")
-out_dir <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", out_suffix), "dcc")
+# Mean equation of the univariate models: "ar1" (default) = constant plus AR(1) term; "const" = constant only.
+# The daily changes of several countries are serially correlated, and with a constant mean the Ljung-Box test rejects
+# the absence of serial correlation in the standardized residuals of most of them. Outputs: subfolder dcc for "ar1"
+# and dcc_const for "const".
+garch_mean <- Sys.getenv("EMBI_GARCH_MEAN", "ar1")
+stopifnot(garch_mean %in% c("ar1", "const"))
+garch_formula <- if (garch_mean == "ar1") ~ arma(1, 0) + garch(1, 1) else ~ garch(1, 1)
+out_dir <- file.path(dirname(input_file), paste0("resultados_EMBIGD_VIX", if (transformation == "log") "_log" else "", out_suffix), if (garch_mean == "ar1") "dcc" else "dcc_const")
 if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE)
 gfc_end     <- as.Date("2009-06-30")
 covid_start <- as.Date("2020-03-11")
@@ -76,29 +83,29 @@ period_of <- function(d) paste0("P", findInterval(d, period_bounds) + 1)
 # ------------------------------------------------------------
 # 3. Univariate Student-t GARCH(1,1)
 # ------------------------------------------------------------
-cat("\n========== GARCH(1,1) WITH STUDENT-t INNOVATIONS ==========\n")
+cat(sprintf("\n========== GARCH(1,1) WITH STUDENT-t INNOVATIONS (mean equation: %s) ==========\n", garch_mean))
 Z <- matrix(NA_real_, n_obs, N, dimnames = list(NULL, countries)); garch_rows <- list()
 for (cc in countries) {
   y <- as.numeric(R_all[, cc])
-  fit <- garchFit(~ garch(1, 1), data = y, cond.dist = "std", include.mean = TRUE, trace = FALSE)
+  fit <- garchFit(garch_formula, data = y, cond.dist = "std", include.mean = TRUE, trace = FALSE)
   co <- coef(fit); se <- tryCatch(fit@fit$se.coef, error = function(e) rep(NA_real_, length(co)))
   z <- fit@residuals / fit@sigma.t; Z[, cc] <- z
   # Cross-check of the optimum with a second optimizer (L-BFGS-B): fGarch's default nlminb often stops with the
   # message "singular convergence" although it is at the optimum; the two log-likelihoods should then coincide.
-  fit2 <- tryCatch(garchFit(~ garch(1, 1), data = y, cond.dist = "std", include.mean = TRUE, trace = FALSE, algorithm = "lbfgsb"), error = function(e) NULL)
+  fit2 <- tryCatch(garchFit(garch_formula, data = y, cond.dist = "std", include.mean = TRUE, trace = FALSE, algorithm = "lbfgsb"), error = function(e) NULL)
   co2 <- if (is.null(fit2)) NULL else coef(fit2)
-  garch_rows[[cc]] <- data.frame(Country = cc, mu = co[["mu"]], omega = co[["omega"]], alpha1 = co[["alpha1"]], beta1 = co[["beta1"]],
+  garch_rows[[cc]] <- data.frame(Country = cc, mu = co[["mu"]], ar1 = if ("ar1" %in% names(co)) co[["ar1"]] else NA_real_, omega = co[["omega"]], alpha1 = co[["alpha1"]], beta1 = co[["beta1"]],
     Persistence = co[["alpha1"]] + co[["beta1"]], Shape = co[["shape"]], LogLik = -fit@fit$llh,
     Convergence = fit@fit$convergence, Message = paste(fit@fit$message, collapse = " "),
     LogLik_lbfgsb = if (is.null(fit2)) NA_real_ else -fit2@fit$llh, Persistence_lbfgsb = if (is.null(co2)) NA_real_ else co2[["alpha1"]] + co2[["beta1"]],
     Alpha_at_bound = co[["alpha1"]] > 0.9999,                    # fGarch bounds alpha1 at 1: an estimate there is a corner solution
     Stationary = (co[["alpha1"]] + co[["beta1"]]) < 1,
     Kurtosis_raw = mean((y - mean(y))^4) / mean((y - mean(y))^2)^2, Kurtosis_std = mean((z - mean(z))^4) / mean((z - mean(z))^2)^2,
-    LB20_p = Box.test(z, lag = 20, type = "Ljung-Box")$p.value, LB20_sq_p = Box.test(z^2, lag = 20, type = "Ljung-Box")$p.value,
+    LB20_p = Box.test(z, lag = 20, type = "Ljung-Box", fitdf = as.integer(garch_mean == "ar1"))$p.value, LB20_sq_p = Box.test(z^2, lag = 20, type = "Ljung-Box")$p.value,
     Max_abs_z = max(abs(z)), Date_max_abs_z = format(dates[which.max(abs(z))]))
 }
 garch_table <- do.call(rbind, garch_rows); rownames(garch_table) <- NULL
-print(cbind(garch_table[, 1], round(garch_table[, c("mu", "omega", "alpha1", "beta1", "Persistence", "Shape", "Kurtosis_raw", "Kurtosis_std", "LB20_p", "LB20_sq_p", "Max_abs_z")], 4), garch_table[, c("Stationary", "Alpha_at_bound", "Date_max_abs_z")]))
+print(cbind(garch_table[, 1], round(garch_table[, c("mu", "ar1", "omega", "alpha1", "beta1", "Persistence", "Shape", "Kurtosis_raw", "Kurtosis_std", "LB20_p", "LB20_sq_p", "Max_abs_z")], 4), garch_table[, c("Stationary", "Alpha_at_bound", "Date_max_abs_z")]))
 cat("Optimizer check (nlminb message; log-likelihood nlminb vs L-BFGS-B; persistence L-BFGS-B):\n")
 print(cbind(garch_table[, c("Country", "Message")], round(garch_table[, c("LogLik", "LogLik_lbfgsb", "Persistence_lbfgsb")], 4)))
 stopifnot(all(is.finite(Z)))

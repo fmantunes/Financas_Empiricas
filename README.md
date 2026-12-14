@@ -1,1 +1,89 @@
 # Financas_Empiricas
+
+Networks and spillovers in Latin American sovereign spreads (J.P. Morgan EMBI Global Diversified, daily, 29 Oct 2007 to 10 Dec 2026).
+
+## What is in the repository
+
+| Path | Content |
+|---|---|
+| `EMBIGD_VIX_2026-dez-10.xlsx` | Data: 12 countries, the Latin and Global composites and the VIX |
+| `sp_ratings_history.csv` | S&P long-term foreign-currency rating history, one row per rating action, with its source |
+| `EMBI_redes_script.R` | Networks, key players, spillovers, rolling windows, ratings (one result folder per run) |
+| `EMBI_dcc_robustness.R` | GARCH, DCC and cDCC robustness (subfolder `dcc/` of a result folder) |
+| `paper/paper.tex`, `paper/paper.pdf` | The paper |
+| `paper/make_paper_inputs.R` | Reads the result folders and writes every number and table of the paper to `paper/generated/` |
+| `paper/ISSUES_AND_CAVEATS.md` | Issues, caveats, limitations and open decisions |
+
+## Result folders
+
+The scripts write next to the workbook, in `resultados_EMBIGD_VIX` + `_log` (log changes) + the suffix given in `EMBI_OUT_SUFFIX`.
+
+| Folder | Specification | Used by the paper |
+|---|---|---|
+| `resultados_EMBIGD_VIX_log_noVEN/` | **Baseline**: 11 countries (no Venezuela), daily log changes, raw data, VIX as exogenous control in the VAR | Sections 3 to 5, first column of Table 6 |
+| `resultados_EMBIGD_VIX_log_noVEN/dcc/` | Baseline, AR(1)-GARCH(1,1)-t, DCC, cDCC | Table 10, Panel B of Table 11 |
+| `resultados_EMBIGD_VIX_log_noVEN/dcc_const/` | Same with a constant mean in the GARCH models | One sentence of Section 6 (Ljung-Box rejections) |
+| `resultados_EMBIGD_VIX_log_noECUVEN/dcc/` | 10 countries (no Ecuador, no Venezuela), AR(1)-GARCH, DCC, cDCC | Panel A of Table 11, Table 12, Figure 6 |
+| `resultados_EMBIGD_VIX_log_noVEN_nojumps/` | Baseline without the daily changes of 30 Jun 2009, 10 Sep 2020, 23 and 24 Oct 2025 | Second column of Table 6, Section 6 |
+| `resultados_EMBIGD_VIX_noVEN/` | 11 countries, first differences in basis points | Third column of Table 6 |
+| `resultados_EMBIGD_VIX_log/` | 12 countries (with Venezuela), log changes | Fourth column of Table 6 |
+| `resultados_EMBIGD_VIX_log_noVEN_block10/`, `..._block40/` | Baseline with bootstrap blocks of 10 and 40 days (only the CSV files are kept in the repository) | "Other checks" in Section 6 |
+| `resultados_EMBIGD_VIX/` | 12 countries, first differences in basis points | **Not used by the paper.** Earlier run; its numbers differ from the paper's tables because the sample and the transformation differ |
+
+## Tables and figures of the paper
+
+All table bodies are in `paper/generated/tab_*.tex`, written by `paper/make_paper_inputs.R`. Figures are the PNG files written by the scripts.
+
+| Item | File | Source folder |
+|---|---|---|
+| Table 1, descriptive statistics | `tab_descriptive.tex` | baseline |
+| Table 2, centrality | `tab_centrality.tex` | baseline |
+| Table 3, sub-periods | `tab_periods.tex` | baseline |
+| Table 4, spillovers by country | `tab_spillover.tex` | baseline |
+| Table 5, ratings | `tab_ratings.tex` | baseline |
+| Table 6, robustness | `tab_robustness.tex` | baseline, `_noVEN_nojumps`, `resultados_EMBIGD_VIX_noVEN`, `resultados_EMBIGD_VIX_log` |
+| Table 7, correlation matrix | `tab_correlation.tex` | baseline |
+| Table 8, MST links | `tab_mst_edges.tex` | baseline |
+| Table 9, geographical groups | `tab_groups.tex` | baseline |
+| Table 10, GARCH models | `tab_garch.tex` | baseline `dcc/` |
+| Table 11, filtered networks | `tab_dcc_network.tex` | Panel A: `_noECUVEN/dcc/`; Panel B: baseline `dcc/` |
+| Table 12, correlations by sub-period | `tab_dcc_periods.tex` | `_noECUVEN/dcc/` |
+| Figure 1, spreads | `fig1_spreads_niveis.png` | baseline |
+| Figure 2, minimum spanning tree | `mst_completa.png` | baseline |
+| Figure 3, key players | `key_players.png` | baseline |
+| Figure 4, rolling windows | `rolling_grupos.png` | baseline |
+| Figure 5, ratings | `intercentrality_rating.png` | baseline |
+| Figure 6, DCC mean correlation | `dcc/dcc_mean_correlation.png` | `_noECUVEN` |
+
+## How to reproduce
+
+R (the results in the repository were produced with R 4.3.3) with readxl, dplyr, tidyr, ggplot2, zoo, igraph, xtable, quadprog, ggrepel, patchwork, dendextend and fGarch. Run from the repository root (Linux or macOS shell; on Windows set the variables with `Sys.setenv()` before `source()`).
+
+```sh
+export EMBI_INPUT="$PWD/EMBIGD_VIX_2026-dez-10.xlsx"
+J=2009-06-30,2020-09-10,2025-10-23,2025-10-24
+
+# Baseline and its volatility filters
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN Rscript EMBI_redes_script.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN Rscript EMBI_dcc_robustness.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN EMBI_GARCH_MEAN=const Rscript EMBI_dcc_robustness.R
+EMBI_EXCLUDE=ECU,VEN EMBI_OUT_SUFFIX=_noECUVEN Rscript EMBI_dcc_robustness.R
+
+# Robustness
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_nojumps EMBI_DROP_DATES=$J Rscript EMBI_redes_script.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_nojumps EMBI_DROP_DATES=$J Rscript EMBI_dcc_robustness.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN EMBI_TRANSFORMATION=bps Rscript EMBI_redes_script.R
+Rscript EMBI_redes_script.R                      # 12 countries, log changes
+Rscript EMBI_dcc_robustness.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_block10 EMBI_BOOT_BLOCK=10 Rscript EMBI_redes_script.R
+EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_block40 EMBI_BOOT_BLOCK=40 Rscript EMBI_redes_script.R
+
+# Numbers, tables and PDF
+cd paper
+Rscript make_paper_inputs.R
+pdflatex paper.tex && pdflatex paper.tex
+```
+
+`make_paper_inputs.R` stops with an error if a new run contradicts a statement that the paper makes in words. The bootstrap and the random networks use fixed seeds; the null-model statistics and the communities can still differ in the first decimal on another version of R or igraph.
+
+Switches (environment variables): `EMBI_INPUT` (workbook), `EMBI_TRANSFORMATION` (`log` or `bps`), `EMBI_EXCLUDE` (country codes), `EMBI_DROP_DATES` (dates whose daily change is left out), `EMBI_OUT_SUFFIX` (suffix of the result folder), `EMBI_BOOT_BLOCK` (bootstrap block length, default 20), `EMBI_GARCH_MEAN` (`ar1`, default, or `const`).

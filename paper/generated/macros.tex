@@ -92,6 +92,9 @@
 \newcommand{\RhoLeastMean}{0.31}
 \newcommand{\RhoMinPair}{Uruguay--Ecuador}
 \newcommand{\ArgEcuRhoNoJump}{0.31}
+\newcommand{\NoJumpsN}{4}
+\newcommand{\NoJumpsArgEcuRho}{0.35}
+\newcommand{\GGMNegPairs}{Chile--El Salvador ($-$0.057) and Ecuador--Peru ($-$0.045)}
 \newcommand{\CoreRhoMin}{0.78}
 \newcommand{\CoreRhoMean}{0.82}
 \newcommand{\RhoSANoHigh}{0.70}
@@ -312,6 +315,19 @@
 \newcommand{\RatingBestICRank}{8}
 \newcommand{\RatingBestICRankOrd}{eighth}
 \newcommand{\RatingMissing}{}
+\newcommand{\NoJumpsRhoMean}{0.582}
+\newcommand{\NoJumpsTSI}{71.8}
+\newcommand{\NoJumpsTSINoVIX}{76.5}
+\newcommand{\NoJumpsMSTCentral}{Panama}
+\newcommand{\NoJumpsKP}{Peru}
+\newcommand{\NoJumpsPCOne}{63.7}
+\newcommand{\NoJumpsRatingRhoFull}{0.65}
+\newcommand{\NoJumpsRatingPFull}{0.036}
+\newcommand{\NoJumpsRatingRhoFour}{0.87}
+\newcommand{\NoJumpsRatingHolmFour}{0.004}
+\newcommand{\NoJumpsGGMEdges}{39}
+\newcommand{\NoJumpsICSpearman}{0.99}
+\newcommand{\NoJumpsNetSpearman}{1.00}
 \newcommand{\BpsRhoMean}{0.513}
 \newcommand{\BpsTSI}{66.6}
 \newcommand{\BpsTSINoVIX}{71.3}
@@ -338,64 +354,130 @@
 \newcommand{\WithVenGGMEdges}{40}
 \newcommand{\WithVenICSpearman}{1.00}
 \newcommand{\WithVenNetSpearman}{1.00}
+\newcommand{\NoJumpsEcuNeighbour}{Mexico}
+\newcommand{\NoJumpsEcuNeighbourRho}{0.40}
+\newcommand{\NoJumpsKPThird}{Colombia}
+\newcommand{\NoJumpsICThird}{14.2}
+\newcommand{\NoJumpsICFourth}{14.0}
+\newcommand{\NoJumpsKPFourth}{Mexico}
+\newcommand{\NoJumpsTSIOne}{77.2}
+\newcommand{\NoJumpsTSITwo}{73.0}
+\newcommand{\NoJumpsTSIThree}{76.9}
+\newcommand{\NoJumpsTSIFour}{65.6}
+\newcommand{\NoJumpsTSICI}{[69.7; 73.9]}
+\newcommand{\NoJumpsRatingHolmFull}{0.145}
+\newcommand{\NoJumpsRatingPFour}{$<0.001$}
+\newcommand{\NoJumpsRatingRhoThree}{0.61}
+\newcommand{\NoJumpsRatingHolmMinOther}{0.145}
+\newcommand{\NoJumpsKPOne}{Brazil}
+\newcommand{\NoJumpsMSTCentralOne}{Brazil}
+\newcommand{\BraICRankFour}{fifth}
+\newcommand{\NoJumpsBraICRankFour}{seventh}
+\newcommand{\NoJumpsNWord}{four}
+\newcommand{\UryICRankFour}{seventh}
+\newcommand{\NoJumpsUryICRankFour}{fourth}
+\newcommand{\UryRatingRankFour}{second}
+\newcommand{\NoJumpsRatingEndHolmFour}{$<0.001$}
+\newcommand{\NoJumpsRatingEndRhoFour}{0.93}
+\newcommand{\NoJumpsChlUryConf}{1.00}
+\newcommand{\NoJumpsMSTConfMean}{0.82}
+\newcommand{\NoJumpsMSTConfNinety}{4}
+\newcommand{\NoJumpsMSTShared}{nine}
+\newcommand{\NoJumpsGGMOverlap}{36}
+\newcommand{\NoJumpsGGMNeg}{3}
+\newcommand{\BlockTenConfMean}{0.80}
+\newcommand{\BlockTenNinety}{4}
+\newcommand{\BlockTenValid}{34}
+\newcommand{\BlockTenTSICI}{[68.8; 72.9]}
+\newcommand{\BlockFortyConfMean}{0.77}
+\newcommand{\BlockFortyNinety}{3}
+\newcommand{\BlockFortyValid}{34}
+\newcommand{\BlockFortyTSICI}{[67.9; 73.4]}
 \newcommand{\BpsTSIOne}{71.4}
 \newcommand{\BpsTSIThree}{79.0}
 \newcommand{\BpsTSIFour}{64.8}
 \newcommand{\BpsTSITwo}{71.2}
 \newcommand{\GarchNonStationary}{Ecuador}
-\newcommand{\GarchPersECU}{1.66}
-\newcommand{\GarchPersVEN}{1.18}
-\newcommand{\GarchShapeECU}{2.25}
-\newcommand{\GarchShapeVEN}{2.19}
+\newcommand{\GarchPersECU}{1.64}
+\newcommand{\GarchPersVEN}{1.42}
+\newcommand{\GarchShapeECU}{2.26}
+\newcommand{\GarchShapeVEN}{2.15}
 \newcommand{\GarchAlphaECU}{1.00}
+\newcommand{\GarchPersECUNoJumps}{1.70}
+\newcommand{\GarchPersECUConst}{1.66}
 \newcommand{\GarchPersMinOK}{0.95}
 \newcommand{\GarchPersMaxOK}{0.99}
 \newcommand{\GarchMaxLLDiff}{0.002}
-\newcommand{\GarchMaxZARG}{44.5}
-\newcommand{\GarchMaxZECU}{28.1}
+\newcommand{\GarchMaxZARG}{44.9}
+\newcommand{\GarchMaxZECU}{28.5}
 \newcommand{\GarchMaxZDateARG}{10 September 2020}
 \newcommand{\GarchMaxZDateECU}{30 June 2009}
 \newcommand{\GarchNOK}{10}
 \newcommand{\GarchN}{11}
-\newcommand{\GarchLBFail}{6}
+\newcommand{\GarchLBFail}{1}
+\newcommand{\GarchLBFailCountries}{El Salvador}
+\newcommand{\GarchLBFailConst}{6}
 \newcommand{\GarchLBSqFail}{2}
+\newcommand{\GarchLBFixedN}{5}
+\newcommand{\GarchARFixedMin}{0.07}
+\newcommand{\GarchARFixedMax}{0.15}
+\newcommand{\GarchARMin}{$-$0.03}
+\newcommand{\GarchARMax}{0.15}
+\newcommand{\GarchLBFailNoJumps}{2}
+\newcommand{\GarchLBFailNoJumpsCountries}{Argentina and El Salvador}
 \newcommand{\DCCA}{0.0174}
-\newcommand{\DCCB}{0.9768}
-\newcommand{\DCCPers}{0.9942}
-\newcommand{\DCCHalfLife}{119}
-\newcommand{\CDCCA}{0.0192}
-\newcommand{\CDCCB}{0.9733}
-\newcommand{\CDCCPers}{0.9925}
-\newcommand{\CDCCHalfLife}{92}
+\newcommand{\DCCB}{0.9770}
+\newcommand{\DCCPers}{0.9945}
+\newcommand{\DCCHalfLife}{125}
+\newcommand{\CDCCA}{0.0189}
+\newcommand{\CDCCB}{0.9738}
+\newcommand{\CDCCPers}{0.9927}
+\newcommand{\CDCCHalfLife}{94}
+\newcommand{\ElevenDCCA}{0.0172}
+\newcommand{\ElevenDCCB}{0.9770}
+\newcommand{\TenN}{10}
+\newcommand{\TenMSTEdges}{9}
+\newcommand{\TenPairs}{45}
 \newcommand{\DCCMSTSharedMin}{6}
 \newcommand{\DCCMSTSharedMax}{7}
-\newcommand{\DCCSpearmanICMin}{0.97}
-\newcommand{\DCCSpearmanPCMin}{0.97}
-\newcommand{\DCCMSTCentral}{Mexico}
-\newcommand{\AllMSTCentral}{Panama, Peru and Mexico}
-\newcommand{\DCCTopThree}{Peru, Panama and Mexico}
-\newcommand{\DCCCorMin}{0.980}
-\newcommand{\DCCTenA}{0.0175}
-\newcommand{\DCCTenB}{0.9770}
-\newcommand{\DCCTenSpearmanICMin}{0.93}
+\newcommand{\DCCSpearmanICMin}{0.94}
+\newcommand{\DCCSpearmanPCMin}{0.96}
+\newcommand{\DCCMSTCentral}{Panama or Peru}
+\newcommand{\DCCCorMin}{0.976}
 \newcommand{\DCCTenTopTwo}{Peru and Panama}
-\newcommand{\PathCorDCC}{0.92}
+\newcommand{\ElevenCorMin}{0.981}
+\newcommand{\ElevenSpearmanMin}{0.97}
+\newcommand{\ElevenTopThree}{Peru, Panama and Mexico}
+\newcommand{\ElevenMSTSharedMin}{6}
+\newcommand{\ElevenMSTSharedMax}{7}
+\newcommand{\ElevenMSTCentral}{Mexico}
+\newcommand{\AllMSTCentral}{Panama, Peru and Mexico}
+\newcommand{\AllMSTCentralN}{three}
+\newcommand{\PathCorDCC}{0.93}
 \newcommand{\PathCorCDCC}{0.93}
-\newcommand{\PathCorStd}{0.96}
-\newcommand{\PathCorDCCLast}{0.79}
+\newcommand{\PathCorStd}{0.97}
+\newcommand{\PathCorDCCLast}{0.80}
 \newcommand{\PathCorDCCvsCDCC}{0.99}
-\newcommand{\PathMADDCC}{0.04}
-\newcommand{\DCCMaxThree}{0.73}
+\newcommand{\PathMADDCC}{0.03}
+\newcommand{\DCCMaxThree}{0.79}
 \newcommand{\DCCMaxThreeDate}{19 March 2020}
-\newcommand{\DCCMaxFull}{0.73}
+\newcommand{\DCCMaxFull}{0.79}
 \newcommand{\DCCMaxDate}{19 March 2020}
-\newcommand{\DCCMinFull}{0.39}
-\newcommand{\DCCMinDate}{21 February 2025}
-\newcommand{\DCCMeanOne}{0.591}
-\newcommand{\StdRhoOne}{0.565}
-\newcommand{\DCCMeanTwo}{0.587}
-\newcommand{\StdRhoTwo}{0.602}
-\newcommand{\DCCMeanThree}{0.541}
-\newcommand{\StdRhoThree}{0.492}
-\newcommand{\DCCMeanFour}{0.515}
-\newcommand{\StdRhoFour}{0.505}
+\newcommand{\DCCMinFull}{0.45}
+\newcommand{\DCCMinDate}{12 June 2026}
+\newcommand{\DCCMeanOne}{0.639}
+\newcommand{\StdRhoOne}{0.645}
+\newcommand{\TenRawOne}{0.676}
+\newcommand{\DCCMeanTwo}{0.642}
+\newcommand{\StdRhoTwo}{0.654}
+\newcommand{\TenRawTwo}{0.657}
+\newcommand{\DCCMeanThree}{0.605}
+\newcommand{\StdRhoThree}{0.561}
+\newcommand{\TenRawThree}{0.661}
+\newcommand{\DCCMeanFour}{0.562}
+\newcommand{\StdRhoFour}{0.547}
+\newcommand{\TenRawFour}{0.536}
+\newcommand{\ElevenStdRhoThree}{0.494}
+\newcommand{\ElevenStdRhoFour}{0.507}
+\newcommand{\ElevenDCCMaxFull}{0.73}
+\newcommand{\ElevenDCCMaxDate}{19 March 2020}

@@ -74,7 +74,7 @@ edge_frac     <- 0.25    # market graph: share of the strongest edges kept (thre
 alpha_sig     <- 0.05    # FDR (Benjamini-Hochberg) for the edges of the partial-correlation network
 phi_katz      <- 0.75    # Katz-Bonacich: a = phi / lambda_max (phi < 1 guarantees convergence)
 B_boot        <- 1000    # block-bootstrap replications
-boot_block    <- 20      # block length (days)
+boot_block    <- as.integer(Sys.getenv("EMBI_BOOT_BLOCK", "20"))   # block length (days); the environment variable changes it for sensitivity checks
 B_null        <- 1000    # null networks (Erdős-Rényi and configuration model)
 roll_window   <- 250     # rolling window (about one trading year)
 roll_step     <- 5       # rolling-window step (days)
