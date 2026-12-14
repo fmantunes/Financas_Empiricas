@@ -12,6 +12,7 @@ Networks and spillovers in Latin American sovereign spreads (J.P. Morgan EMBI Gl
 | `EMBI_dcc_robustness.R` | GARCH, DCC and cDCC robustness (subfolder `dcc/` of a result folder) |
 | `paper/paper.tex`, `paper/paper.pdf` | The paper |
 | `paper/make_paper_inputs.R` | Reads the result folders and writes every number and table of the paper to `paper/generated/` |
+| `paper/paper.docx`, `paper/make_docx.py` | Editable Word version of the paper, built from `paper.tex`, the generated numbers and tables, and `paper.aux` |
 | `paper/ISSUES_AND_CAVEATS.md` | Issues, caveats, limitations and open decisions |
 
 ## Result folders
@@ -82,8 +83,11 @@ EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN_block40 EMBI_BOOT_BLOCK=40 Rscript EMBI_
 cd paper
 Rscript make_paper_inputs.R
 pdflatex paper.tex && pdflatex paper.tex
+python3 make_docx.py                 # Word version (needs pandoc 3 and python-docx)
 ```
 
 `make_paper_inputs.R` stops with an error if a new run contradicts a statement that the paper makes in words. The bootstrap and the random networks use fixed seeds; the null-model statistics and the communities can still differ in the first decimal on another version of R or igraph.
 
 Switches (environment variables): `EMBI_INPUT` (workbook), `EMBI_TRANSFORMATION` (`log` or `bps`), `EMBI_EXCLUDE` (country codes), `EMBI_DROP_DATES` (dates whose daily change is left out), `EMBI_OUT_SUFFIX` (suffix of the result folder), `EMBI_BOOT_BLOCK` (bootstrap block length, default 20), `EMBI_GARCH_MEAN` (`ar1`, default, or `const`).
+
+The Word file is a conversion: `paper.tex` remains the source. Edits made in Word are not carried back to the LaTeX file, and running `make_docx.py` again overwrites `paper.docx`.
