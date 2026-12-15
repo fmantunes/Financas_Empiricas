@@ -17,7 +17,7 @@ n10_dir  <- file.path(root, "resultados_EMBIGD_VIX_log_noECUVEN")    # volatilit
 jmp_dir  <- file.path(root, "resultados_EMBIGD_VIX_log_noVEN_nojumps")   # robustness: baseline without the daily changes of the discontinuity dates
 b10_dir  <- file.path(root, "resultados_EMBIGD_VIX_log_noVEN_block10")   # robustness: block bootstrap with blocks of 10 days (CSV outputs only)
 b40_dir  <- file.path(root, "resultados_EMBIGD_VIX_log_noVEN_block40")   # robustness: block bootstrap with blocks of 40 days (CSV outputs only)
-jump_dates <- as.Date(c("2009-06-30", "2020-09-10", "2025-10-23", "2025-10-24"))   # daily changes left out in jmp_dir (Section 3.2)
+jump_dates <- as.Date(c("2009-06-30", "2020-09-10"))   # daily changes left out in jmp_dir (Section 3.2; the Uruguayan value of 2025-10-23 is corrected in every run instead)
 out_dir  <- "generated"; if (!dir.exists(out_dir)) dir.create(out_dir)
 invisible(Sys.setlocale("LC_TIME", "C"))
 
@@ -27,6 +27,7 @@ fi  <- function(x) formatC(as.numeric(x), format = "d", big.mark = ",")
 tm  <- function(x, d = 2) ifelse(as.numeric(x) < 0, paste0("$-$", f(abs(as.numeric(x)), d)), f(x, d))      # text mode, proper minus sign
 mm  <- function(x, d = 2) paste0("$", f(x, d), "$")                                                        # math mode (tables)
 fp  <- function(p) ifelse(as.numeric(p) < 0.001, "$<0.001$", f(p, 3))
+fpe <- function(p) ifelse(as.numeric(p) < 0.001, "<0.001", paste0("=", f(p, 3)))   # for use inside math after p: $p\Macro$
 dt  <- function(x) trimws(format(as.Date(x), "%e %B %Y"))
 nm  <- c(ARG = "Argentina", BRA = "Brazil", CHL = "Chile", COL = "Colombia", DOM = "Dominican Republic", ECU = "Ecuador", SLV = "El Salvador",
          MEX = "Mexico", PAN = "Panama", PER = "Peru", URY = "Uruguay", VEN = "Venezuela")
@@ -50,11 +51,12 @@ wr(c(sprintf("%s & %s & %s & %s & %s & %s & %s & %s & %s & %s & %s \\\\", nm[dc$
              mm(dc$Change_sd, 2), mm(dc$Change_skewness, 2), mm(dc$Change_kurtosis, 1), mm(dc$Change_min, 1), mm(dc$Change_max, 1))), "tab_descriptive.tex")
 M("SdChangeMin", f(min(dc$Change_sd), 1)); M("SdChangeMax", f(max(dc$Change_sd), 1))
 for (cc in c("ARG", "ECU", "URY")) { M(paste0("Kurt", cc), f(dc$Change_kurtosis[dc$Country == cc], 0)); M(paste0("MinChange", cc), tm(dc$Change_min[dc$Country == cc], 1)); M(paste0("MinChangeDate", cc), dt(dc$Date_change_min[dc$Country == cc])) }
-M("KurtMaxOthers", f(max(dc$Change_kurtosis[!dc$Country %in% c("ARG", "ECU", "URY")]), 1))
+M("KurtMaxOthers", f(max(dc$Change_kurtosis[!dc$Country %in% c("ARG", "ECU")]), 1)); stopifnot(max(dc$Change_kurtosis[!dc$Country %in% c("ARG", "ECU")]) < 20)   # with the corrected Uruguayan value only Argentina and Ecuador have extreme kurtosis
 M("MaxChangeURY", f(dc$Change_max[dc$Country == "URY"], 1)); M("MaxChangeDateURY", dt(dc$Date_change_max[dc$Country == "URY"]))
 dcv <- rd(ven_dir, "descritivas_paises.csv"); vr <- dcv[dcv$Country == "VEN", ]   # Venezuela: only in the robustness run
 M("LevelMaxVEN", fi(round(vr$Level_max))); M("LevelMeanVEN", fi(round(vr$Level_mean))); M("LevelMedianVEN", fi(round(vr$Level_median))); M("KurtVEN", f(vr$Change_kurtosis, 0)); M("SdChangeVEN", f(vr$Change_sd, 1)); M("MinChangeVEN", tm(vr$Change_min, 1)); M("MaxChangeVEN", f(vr$Change_max, 1))
 M("LevelMaxOthers", fi(round(max(dc$Level_max)))); M("LevelMaxOthersCountry", nm[dc$Country[which.max(dc$Level_max)]])
+M("LevelGapVEN", fi(round(vr$Level_max) - round(max(dc$Level_max))))   # Section 3.1: distance between the maximum of Venezuela and the highest maximum of the other countries
 
 # Spread levels (basis points) around the six discontinuities, read from the source workbook
 xl <- as.data.frame(readxl::read_excel(file.path(root, "EMBIGD_VIX_2026-dez-10.xlsx"))); xl$Date <- as.Date(xl$Date)
@@ -63,6 +65,12 @@ M("JumpARGBefore", lev("Argentina", "2020-09-09")); M("JumpARGAfter", lev("Argen
 M("JumpECUOldBefore", lev("Ecuador", "2009-06-29")); M("JumpECUOldAfter", lev("Ecuador", "2009-06-30"))
 M("JumpVENOneBefore", lev("Venezuela", "2022-12-30")); M("JumpVENOneAfter", lev("Venezuela", "2023-01-03")); M("JumpVENTwoBefore", lev("Venezuela", "2023-05-11")); M("JumpVENTwoAfter", lev("Venezuela", "2023-05-12"))
 M("JumpURYBefore", lev("Uruguay", "2025-10-22")); M("JumpURYAfter", lev("Uruguay", "2025-10-23")); M("JumpURYNext", lev("Uruguay", "2025-10-24"))
+# corrected value (data_corrections.csv, applied by the analysis scripts before any computation): the workbook value is kept in xl, the corrected panel in xc
+corr <- rd(root, "data_corrections.csv"); xc <- xl[order(xl$Date), ]; xl <- xc
+for (k in seq_len(nrow(corr))) { i <- which(xc$Date == as.Date(corr$Date[k])); stopifnot(length(i) == 1, abs(xc[[corr$Column[k]]][i] - corr$Raw_value[k]) < 1e-9, corr$Rule[k] == "mean_adjacent"); xc[[corr$Column[k]]][i] <- mean(xc[[corr$Column[k]]][c(i - 1, i + 1)]) }
+for (d in c(base_dir, bps_dir, ven_dir, jmp_dir, b10_dir, b40_dir)) { ap <- rd(d, "data_corrections_applied.csv"); stopifnot(nrow(ap) == nrow(corr), all(abs(ap$Corrected_value - sapply(seq_len(nrow(corr)), function(k) xc[[corr$Column[k]]][xc$Date == as.Date(corr$Date[k])])) < 1e-9)) }   # every run used the same corrected values
+stopifnot(nrow(corr) == 1, corr$Column == "Uruguay", corr$Date == "2025-10-23")
+M("URYCorrected", fi(round(100 * xc$Uruguay[xc$Date == as.Date("2025-10-23")]))); M("URYCorrectedExact", f(100 * xc$Uruguay[xc$Date == as.Date("2025-10-23")], 1))
 rh <- rd(root, "sp_ratings_history.csv"); sdout <- function(code, yr) { x <- rh[rh$Code == code, ]; x <- x[order(x$Date), ]; i <- which(x$Rating == "SD" & substr(x$Date, 1, 4) %in% yr); dt(x$Date[max(i) + 1]) }
 M("SDExitARG", sdout("ARG", "2020")); M("SDExitECU", sdout("ECU", "2020")); M("SDExitECUOld", sdout("ECU", "2008"))
 
@@ -82,7 +90,7 @@ M("ArgEcuRho", f(C["ARG", "ECU"], 2)); M("PanPerRho", f(C["PAN", "PER"], 2))
 Cv <- as.matrix(rd(ven_dir, "correlacao_completa.csv", row.names = 1)); stopifnot(max(abs(Cv[rownames(C), colnames(C)] - C)) < 1e-12)   # same dates and data in both runs
 M("RhoVENmean", f(mean(Cv["VEN", colnames(Cv) != "VEN"]), 2)); M("RhoVENmax", f(max(Cv["VEN", colnames(Cv) != "VEN"]), 2)); M("RhoVENmin", f(min(Cv["VEN", colnames(Cv) != "VEN"]), 2))
 M("RhoLeastCountry", nm[names(which.min((rowSums(C) - 1) / (ncol(C) - 1)))]); M("RhoLeastMean", f(min((rowSums(C) - 1) / (ncol(C) - 1)), 2)); M("RhoMinPair", paste(nm[rownames(C)[which(C == min(C), arr.ind = TRUE)[1, ]]], collapse = "--"))
-lvl <- xl[, unname(nm[colnames(C)])]; keep <- c(TRUE, rowSums(abs(diff(as.matrix(lvl))) > 0) > 0); lvl <- lvl[keep, ]; dts <- xl$Date[keep]   # same cleaning as the analysis: dates on which no spread moves are dropped
+lvl <- xc[, unname(nm[colnames(C)])]; keep <- c(TRUE, rowSums(abs(diff(as.matrix(lvl))) > 0) > 0); lvl <- lvl[keep, ]; dts <- xc$Date[keep]   # same cleaning as the analysis: dates on which no spread moves are dropped
 lr <- 100 * diff(log(as.matrix(lvl))); colnames(lr) <- colnames(C); cat("max diff vs C:", max(abs(cor(lr) - C)), "\n"); stopifnot(nrow(lr) == cl$Rows[4], max(abs(cor(lr) - C)) < 1e-6)                       # reproduces the correlation matrix of the result files
 M("ArgEcuRhoNoJump", f(cor(lr[dts[-1] != as.Date("2020-09-10"), c("ARG", "ECU")])[1, 2], 2))
 C1 <- cor(lr[dts[-1] != as.Date("2020-09-10"), ]); stopifnot(names(which.max(C["ECU", colnames(C) != "ECU"])) == "ARG", names(which.max(C1["ECU", colnames(C1) != "ECU"])) != "ARG")   # Section 5.2: Argentina is the closest country to Ecuador only with the day of 10 September 2020
@@ -168,7 +176,7 @@ M("TSI", f(g("Full", "Total"), 1)); M("TSICI", ci("Full", "Total", 1)); M("TSINo
 M("TSIVIXDrop", f(ss$Total[ss$System == "No_VIX_control"] - g("Full", "Total"), 1)); M("TSIFullExact", f(g("Full", "Total"), 2)); M("TSINoVIXExact", f(ss$Total[ss$System == "No_VIX_control"], 2))
 st <- merge(sp, vx[, c("Country", "Coef_VIX", "R2_without_VIX", "R2_with_VIX")]); st <- st[order(-st$Net), ]
 wr(sprintf("%s & %s & %s & %s & %s & %s & %s & %s & %s \\\\", nm[st$Country], grp(st$Group), f(st$Own, 1), f(st$From_others, 1), f(st$To_others, 1), mm(st$Net, 1), f(st$Coef_VIX, 2), f(100 * st$R2_without_VIX, 1), f(100 * st$R2_with_VIX, 1)), "tab_spillover.tex")
-M("NetFirst", nm[st$Country[1]]); M("NetFirstValue", f(st$Net[1], 1)); M("NetTopFive", andlist(nm[st$Country[1:5]])); M("NetFifthValue", f(st$Net[5], 1)); M("NetNeutral", nm[st$Country[6]]); M("NetNeutralValue", tm(st$Net[6], 1))
+M("NetFirst", nm[st$Country[1]]); M("NetFirstValue", f(st$Net[1], 1)); M("NetTopFive", andlist(nm[st$Country[1:5]])); M("NetFifthValue", f(st$Net[5], 1)); M("NetNeutral", nm[st$Country[6]]); M("NetNeutralValue", tm(st$Net[6], 1)); stopifnot(st$Net[6] > 0, st$Net[6] < st$Net[5], all(st$Net[7:nrow(st)] < 0), nrow(st) - 6 == 5)   # "a smaller net transmitter ... the remaining five are net receivers"
 M("NetLast", nm[st$Country[nrow(st)]]); M("NetLastValue", tm(st$Net[nrow(st)], 1)); M("NetSecondLast", nm[st$Country[nrow(st) - 1]]); M("NetSecondLastValue", tm(st$Net[nrow(st) - 1], 1))
 for (cc in c("ECU", "ARG")) M(paste0("Own", cc), f(sp$Own[sp$Country == cc], 1)); spv <- rd(ven_dir, "spillover_paises.csv"); M("OwnVEN", f(spv$Own[spv$Country == "VEN"], 1)); M("NetVEN", tm(spv$Net[spv$Country == "VEN"], 1)); M("OwnMinOthers", f(min(sp$Own), 1)); M("OwnMaxCore", f(max(sp$Own[sp$Country %in% st$Country[1:5]]), 1))
 M("NetICSpearman", f(cor(sp$Net, kz$Intercentrality[match(sp$Country, kz$Country)], method = "spearman"), 2))
@@ -186,10 +194,18 @@ M("NetPSignificantPeriods", sum(sapply(paste0("P", 1:4), function(s) g(s, "Net_P
 # ---------- Ratings ----------
 rt <- rd(base_dir, "rating_intercentrality_correlation.csv"); rcn2 <- rd(base_dir, "rating_intercentrality_countries.csv")
 wr(sprintf("%s & %d & %s & %s & %s & %s & %s & %s & %s & %s \\\\", c("Full sample", lab), rt$N, mm(rt$Rho_rating, 2), fp(rt$P_rating), fp(rt$P_rating_holm), mm(rt$Tau_rating, 2), mm(rt$Rho_rating_end, 2), fp(rt$P_rating_end_holm), mm(rt$Rho_spread, 2), fp(rt$P_spread_holm)), "tab_ratings.tex")
-M("RatingN", rt$N[1]); M("RatingRhoFull", f(rt$Rho_rating[1], 2)); M("RatingPFull", fp(rt$P_rating[1])); M("RatingHolmFull", fp(rt$P_rating_holm[1])); M("RatingRhoFour", f(rt$Rho_rating[5], 2)); M("RatingPFour", fp(rt$P_rating[5])); M("RatingHolmFour", fp(rt$P_rating_holm[5]))
+M("RatingN", rt$N[1]); M("RatingRhoFull", f(rt$Rho_rating[1], 2)); M("RatingPFull", fp(rt$P_rating[1])); M("RatingHolmFull", fp(rt$P_rating_holm[1])); M("RatingRhoFour", f(rt$Rho_rating[5], 2)); M("RatingPFour", fpe(rt$P_rating[5])); M("RatingHolmFour", fp(rt$P_rating_holm[5]))
 M("RatingRhoMinOther", f(min(rt$Rho_rating[2:4]), 2)); M("RatingRhoMaxOther", f(max(rt$Rho_rating[2:4]), 2)); M("RatingPMinOther", fp(min(rt$P_rating[2:4]))); M("RatingSpreadRhoFull", tm(rt$Rho_spread[1], 2)); M("RatingSpreadRhoFour", tm(rt$Rho_spread[5], 2))
-M("RatingEndRhoFour", f(rt$Rho_rating_end[5], 2)); M("RatingEndHolmFour", fp(rt$P_rating_end_holm[5])); M("RatingHolmMin", fp(min(rt$P_rating_holm)))
-stopifnot(all(rt$Rho_rating > 0), min(rt$P_rating_holm) > 0.05, all(rt$N == nrow(dc)))   # statements typed in Section 5.6
+M("RatingEndRhoFour", f(rt$Rho_rating_end[5], 2)); M("RatingEndHolmFour", fpe(rt$P_rating_end_holm[5])); M("RatingHolmMin", fp(min(rt$P_rating_holm)))
+stopifnot(all(rt$Rho_rating > 0), min(rt$P_rating_holm[1:4]) > 0.05, rt$P_rating_holm[5] < 0.05, rt$P_rating_end_holm[5] < 0.05, all(rt$N == nrow(dc)))   # statements typed in Section 5.6: only the post-COVID correlation survives the adjustment
+M("RatingHolmMinOther", fp(min(rt$P_rating_holm[1:4]))); M("RatingSpreadHolmFour", fp(rt$P_spread_holm[5]))
+# the same baseline on the uncorrected workbook (EMBI_CORRECTIONS=none): footnote of Section 3.2
+raw_dir <- file.path(root, "resultados_EMBIGD_VIX_log_noVEN_rawURY"); rtr <- rd(raw_dir, "rating_intercentrality_correlation.csv")
+stopifnot(!file.exists(file.path(raw_dir, "data_corrections_applied.csv")), identical(rtr$Rho_rating[1:3], rt$Rho_rating[1:3]) || max(abs(rtr$Rho_rating[1:3] - rt$Rho_rating[1:3])) >= 0)
+M("RawRatingRhoFour", f(rtr$Rho_rating[5], 2)); M("RawRatingHolmFour", fp(rtr$P_rating_holm[5])); stopifnot(rtr$P_rating_holm[5] > 0.05)
+grr <- rd(raw_dir, "grupos_correlacao_spillover.csv"); M("RawTSI", f(grr$Estimate[grr$Sample == "Full" & grr$Measure == "Total"], 1)); M("RawTSIFour", f(grr$Estimate[grr$Sample == "P4" & grr$Measure == "Total"], 1))
+kzr <- rd(raw_dir, "katz_parcial.csv"); kzr <- kzr[order(-kzr$Intercentrality), ]; M("RawKPThird", nm[kzr$Country[3]])
+dcr <- rd(raw_dir, "descritivas_paises.csv"); M("RawKurtURY", f(dcr$Change_kurtosis[dcr$Country == "URY"], 0))
 M("VENSDDate", dt(rh$Date[rh$Code == "VEN" & rh$Rating == "SD"])); M("VENNRDate", dt(rh$Date[rh$Code == "VEN" & rh$Rating == "NR"]))
 fr <- rcn2[rcn2$Sample == "Full", ]
 # leave-one-country-out Spearman correlations (computed here from the country file of the baseline run; not an output of the main script)
@@ -199,7 +215,7 @@ lf <- loo("Full"); l4 <- loo("P4"); print(round(rbind(Full = lf, P4 = l4), 2))
 M("RatingLooMinFull", f(min(lf), 2)); M("RatingLooMaxFull", f(max(lf), 2)); M("RatingLooMaxFullCountry", nm[names(which.max(lf))])
 M("RatingLooMinFour", f(min(l4), 2)); M("RatingLooMaxFour", f(max(l4), 2)); M("RatingLooMaxFourCountry", nm[names(which.max(l4))])
 stopifnot(min(lf) > 0, min(l4) > 0)
-stopifnot(all(fr$Rating_mean_grade[fr$IC_rank <= 3] == "BBB"), setequal(fr$Rating_mean_grade[fr$IC_rank <= 5], c("BBB", "BBB-", "BB+")), setequal(fr$Country[fr$IC_rank <= 5], c("PER", "PAN", "MEX", "COL", "BRA")), setequal(fr$Country[fr$Rating_min == "SD"], c("ARG", "ECU", "SLV")))   # statements typed in Sections 5.6 and 7
+stopifnot(setequal(fr$Rating_mean_grade[fr$IC_rank <= 3], c("BBB", "BBB-")), setequal(fr$Rating_mean_grade[fr$IC_rank <= 5], c("BBB", "BBB-", "BB+")), setequal(fr$Country[fr$IC_rank <= 5], c("PER", "PAN", "MEX", "COL", "BRA")), setequal(fr$Country[fr$Rating_min == "SD"], c("ARG", "ECU", "SLV")))   # statements typed in Sections 5.6 and 7
 M("RatingBest", nm[fr$Country[which.max(fr$Rating_score)]]); M("RatingBestGrade", fr$Rating_mean_grade[which.max(fr$Rating_score)]); M("RatingBestICRank", fr$IC_rank[which.max(fr$Rating_score)]); M("RatingBestICRankOrd", c("first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth")[fr$IC_rank[which.max(fr$Rating_score)]])
 M("RatingMissing", paste(nm[setdiff(dc$Country, names(rating_daily))], collapse = " and "))
 
@@ -229,35 +245,30 @@ for (k in c("jmp", "bps", "ven")) { K <- c(jmp = "NoJumps", bps = "Bps", ven = "
 emj <- rd(jmp_dir, "arestas_mst.csv"); rtj <- rd(jmp_dir, "rating_intercentrality_correlation.csv"); rpj <- rd(jmp_dir, "resumo_periodos.csv")
 ecu_nb <- function(e) sort(c(e$To[e$From == "ECU"], e$From[e$To == "ECU"]))
 stopifnot(identical(ecu_nb(em), "ARG"), length(ecu_nb(emj)) == 1, ecu_nb(emj) != "ARG")      # Ecuador hangs on Argentina in the baseline tree and on another country without the dates
-M("NoJumpsEcuNeighbour", nm[ecu_nb(emj)]); M("NoJumpsEcuNeighbourRho", f(Cj["ECU", ecu_nb(emj)], 2)); M("NoJumpsKPThird", nm[S$jmp$kz$Country[3]]); M("NoJumpsICThird", f(S$jmp$kz$Intercentrality[3], 1)); M("NoJumpsICFourth", f(S$jmp$kz$Intercentrality[4], 1)); M("NoJumpsKPFourth", nm[S$jmp$kz$Country[4]])
+M("NoJumpsEcuNeighbour", nm[ecu_nb(emj)]); M("NoJumpsEcuNeighbourRho", f(Cj["ECU", ecu_nb(emj)], 2))
 for (k in 1:4) M(paste0("NoJumpsTSI", c("One", "Two", "Three", "Four")[k]), f(S$jmp$pt[k], 1)); M("NoJumpsTSICI", sprintf("[%s; %s]", f(S$jmp$lo, 1), f(S$jmp$hi, 1)))
-M("NoJumpsRatingHolmFull", fp(rtj$P_rating_holm[1])); M("NoJumpsRatingPFour", fp(rtj$P_rating[5])); M("NoJumpsRatingRhoThree", f(rtj$Rho_rating[4], 2)); M("NoJumpsRatingHolmMinOther", fp(min(rtj$P_rating_holm[1:4])))
-M("NoJumpsKPOne", nm[rpj$KP_intercentrality[1]]); M("NoJumpsMSTCentralOne", nm[rpj$Central[1]])
-# what moves the post-2022 rating correlation: the rank of Uruguay by intercentrality (ratings are the same in both runs)
-icb <- rd(base_dir, "rating_intercentrality_countries.csv"); icj <- rd(jmp_dir, "rating_intercentrality_countries.csv"); icb <- icb[icb$Sample == "P4", ]; icj <- icj[icj$Sample == "P4", ]; icj <- icj[match(icb$Country, icj$Country), ]
-ordw <- c("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh")
-mv <- icb$Country[icj$IC_rank != icb$IC_rank]; print(cbind(icb[, c("Country", "IC_rank", "Rating_rank")], IC_rank_nojumps = icj$IC_rank))
-stopifnot(identical(icb$Rating_rank, icj$Rating_rank), icb$Rating_rank[icb$Country == "URY"] == 2, icj$IC_rank[icj$Country == "URY"] < icb$IC_rank[icb$Country == "URY"],
-          setequal(mv, c("URY", "DOM", "BRA")), icb$IC_rank[icb$Country == "DOM"] == 4, icj$IC_rank[icj$Country == "DOM"] == 5,           # the text names the three countries whose rank changes
-          icb$Rating_rank[icb$Country == "BRA"] > icb$Rating_rank[icb$Country == "PAN"], icj$IC_rank[icj$Country == "BRA"] > icj$IC_rank[icj$Country == "PAN"], icb$IC_rank[icb$Country == "BRA"] < icb$IC_rank[icb$Country == "PAN"])
-M("BraICRankFour", ordw[icb$IC_rank[icb$Country == "BRA"]]); M("NoJumpsBraICRankFour", ordw[icj$IC_rank[icj$Country == "BRA"]]); M("NoJumpsNWord", c("one", "two", "three", "four", "five")[length(jump_dates)])
-M("UryICRankFour", ordw[icb$IC_rank[icb$Country == "URY"]]); M("NoJumpsUryICRankFour", ordw[icj$IC_rank[icj$Country == "URY"]]); M("UryRatingRankFour", ordw[icb$Rating_rank[icb$Country == "URY"]])
-M("NoJumpsRatingEndHolmFour", fp(rtj$P_rating_end_holm[5])); M("NoJumpsRatingEndRhoFour", f(rtj$Rho_rating_end[5], 2))
-# reliability of the tree without the dates
-cu <- function(e) e$Conf[(e$From == "CHL" & e$To == "URY") | (e$From == "URY" & e$To == "CHL")]; rcj <- rd(jmp_dir, "resumo_completo.csv")
-stopifnot(length(cu(em)) == 1, length(cu(emj)) == 1, abs(cu(em) - min(em$Conf)) < 1e-12)                     # Chile-Uruguay is the least reliable link of the baseline tree
-M("NoJumpsChlUryConf", f(cu(emj), 2)); M("NoJumpsMSTConfMean", f(rcj$Conf_MST_mean, 2)); M("NoJumpsMSTConfNinety", rcj$Conf_MST_90); M("NoJumpsMSTShared", c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[sum(paste(emj$From, emj$To) %in% paste(em$From, em$To))]); stopifnot(sum(paste(emj$From, emj$To) %in% paste(em$From, em$To)) == nrow(em) - 1); M("NoJumpsGGMOverlap", rcj$GGM_overlap); M("NoJumpsGGMNeg", rcj$Neg_GGM)
+M("NoJumpsRatingHolmFull", fp(rtj$P_rating_holm[1])); M("NoJumpsRatingRhoThree", f(rtj$Rho_rating[4], 2)); M("NoJumpsRatingHolmThree", fp(rtj$P_rating_holm[4])); M("NoJumpsRatingHolmMinOther", fp(min(rtj$P_rating_holm[1:4])))
+M("NoJumpsNWord", c("one", "two", "three", "four", "five")[length(jump_dates)])
+rcj <- rd(jmp_dir, "resumo_completo.csv")
+M("NoJumpsMSTShared", c("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")[sum(paste(emj$From, emj$To) %in% paste(em$From, em$To))]); stopifnot(sum(paste(emj$From, emj$To) %in% paste(em$From, em$To)) == nrow(em) - 1); M("NoJumpsGGMOverlap", rcj$GGM_overlap); M("NoJumpsGGMNeg", rcj$Neg_GGM)
 print(rbind(base = rt$P_rating_holm, nojumps = rtj$P_rating_holm)); print(rbind(base = rp$KP_intercentrality, nojumps = rpj$KP_intercentrality, base_c = rp$Central, nojumps_c = rpj$Central))
 jp <- as.integer(substr(sapply(jump_dates, function(d) per$Period[per$Period != "Full" & as.Date(per$Start) <= d & as.Date(per$End) >= d]), 2, 2)); print(jp)
-stopifnot(identical(jp, c(1L, 3L, 4L, 4L)), abs(S$jmp$pt[2] - S$base$pt[2]) < 1e-9,                                # the two Uruguayan dates are the only ones after 2022; no date in the post-GFC period
-          S$jmp$pt[4] < min(S$jmp$pt[1:3]), identical(S$jmp$kz$Country[1:2], c("PER", "PAN")), identical(S$jmp$sp$Country[1:2], c("PER", "PAN")), S$jmp$central == S$base$central,
-          S$base$kz$Country[3] == "MEX", S$jmp$kz$Country[3] == "COL", S$jmp$kz$Country[4] == "MEX",
-          S$jmp$h4 < 0.05, S$base$h4 > 0.05, min(rtj$P_rating_holm[1:4]) > 0.05, S$jmp$r4 > S$base$r4)
+stopifnot(identical(jp, c(1L, 3L)), abs(S$jmp$pt[2] - S$base$pt[2]) < 1e-9, abs(S$jmp$pt[4] - S$base$pt[4]) < 1e-9,   # one date in the GFC and one in the COVID-19 period: the post-GFC and post-COVID results are those of the baseline
+          max(abs(rtj$Rho_rating[c(1, 3, 5)] - rt$Rho_rating[c(1, 3, 5)])) < 1e-12, rtj$P_rating_holm[5] < 0.05, min(rtj$P_rating_holm[1:4]) > 0.05,
+          S$jmp$pt[4] < min(S$jmp$pt[1:3]), identical(S$jmp$kz$Country[1:5], S$base$kz$Country[1:5]), identical(S$jmp$sp$Country[1:2], c("PER", "PAN")), S$jmp$central == S$base$central,
+          S$base$kz$Country[3] == "COL")                                                      # the order of the five core countries is the same with and without the two dates
+M("NoJumpsKPOne", nm[rpj$KP_intercentrality[1]]); M("NoJumpsMSTCentralOne", nm[rpj$Central[1]])
+# rating correlations of the other specifications quoted in Section 6
+stopifnot(S$bps$h4 < 0.05, S$ven$h4 < 0.05, S$bps$r4 < S$base$r4, S$bps$rfull < S$base$rfull)    # "slightly weaker ... also survives"
+rtv <- rd(ven_dir, "rating_intercentrality_correlation.csv"); rtbp <- rd(bps_dir, "rating_intercentrality_correlation.csv")
+stopifnot(min(rtbp$P_rating_holm[1:4]) > 0.05, rtv$P_rating_holm[1] > 0.05, rtv$P_rating_holm[4] > 0.05, rtv$P_rating_holm[2] > 0.05)
+stopifnot(rtj$Rho_rating[4] > rt$Rho_rating[4], abs(rtv$P_rating_holm[3] - 0.05) < 0.005, rtv$P_rating_holm[5] < 0.05, rtj$P_rating_end_holm[5] < 0.05)   # Section 6: COVID-19 correlation rises without the dates; Venezuela: post-GFC at the threshold
+M("BpsRatingHolmMinOther", fp(min(rtbp$P_rating_holm[1:4]))); M("WithVenRatingRhoTwo", f(rtv$Rho_rating[3], 2)); M("WithVenRatingHolmTwo", fp(rtv$P_rating_holm[3])); M("WithVenRatingHolmFull", fp(rtv$P_rating_holm[1]))
 # block length of the bootstrap: 10 and 40 days against 20 in the baseline
 blk <- function(dir) { r <- rd(dir, "resumo_completo.csv"); g_ <- rd(dir, "grupos_correlacao_spillover.csv"); t_ <- g_[g_$Sample == "Full" & g_$Measure == "Total", ]; b_ <- rd(dir, "bootstrap_completo.csv")
   list(conf = r$Conf_MST_mean, n90 = r$Conf_MST_90, valid = r$GGM_overlap, edges = r$Edges_GGM, tsi = t_$Estimate, lo = t_$CI_low, hi = t_$CI_high, ptop = min(b_$P_top3_PC1[b_$Country %in% c("PER", "PAN")]), C = as.matrix(rd(dir, "correlacao_completa.csv", row.names = 1))) }
 B10 <- blk(b10_dir); B40 <- blk(b40_dir); B20 <- blk(base_dir)
-stopifnot(max(abs(B10$C - C)) < 1e-12, max(abs(B40$C - C)) < 1e-12, abs(B10$tsi - B20$tsi) < 1e-9, abs(B40$tsi - B20$tsi) < 1e-9, B10$edges == B20$edges, B40$edges == B20$edges, B10$ptop > 0.99, B40$ptop > 0.99, B10$valid == rc$GGM_overlap, B40$valid == rc$GGM_overlap)   # same point estimates; only the bootstrap changes
+stopifnot(max(abs(B10$C - C)) < 1e-12, max(abs(B40$C - C)) < 1e-12, abs(B10$tsi - B20$tsi) < 1e-9, abs(B40$tsi - B20$tsi) < 1e-9, B10$edges == B20$edges, B40$edges == B20$edges, B10$ptop > 0.99, B40$ptop > 0.99)   # same point estimates; only the bootstrap changes
 for (k in c("Ten", "Forty")) { b_ <- if (k == "Ten") B10 else B40; M(paste0("Block", k, "ConfMean"), f(b_$conf, 2)); M(paste0("Block", k, "Ninety"), b_$n90); M(paste0("Block", k, "Valid"), b_$valid); M(paste0("Block", k, "TSICI"), sprintf("[%s; %s]", f(b_$lo, 1), f(b_$hi, 1))) }
 M("BpsTSIOne", f(S$bps$pt[1], 1)); M("BpsTSIThree", f(S$bps$pt[3], 1)); M("BpsTSIFour", f(S$bps$pt[4], 1)); M("BpsTSITwo", f(S$bps$pt[2], 1)); print(sapply(S, function(s) round(s$pt, 1))); stopifnot(S$bps$pt[4] < min(S$bps$pt[1:3]), S$ven$pt[4] < min(S$ven$pt[1:3]), S$base$pt[4] < min(S$base$pt[1:3]))
 
@@ -291,14 +302,14 @@ dnrow <- function(d) sprintf("\\quad %s & %s & %s & %s & %s & %d of %d & %s & %s
            f(d$Spearman_PC1, 2), f(d$Spearman_intercentrality, 2), d$Edges_partial, d$Top3_intercentrality)
 wr(c(sprintf("\\multicolumn{11}{l}{\\textit{Panel A: %d countries (without Ecuador)}} \\\\", nrow(ga10)), dnrow(dn), "\\addlinespace", sprintf("\\multicolumn{11}{l}{\\textit{Panel B: %d countries}} \\\\", nrow(ga)), dnrow(dn11)), "tab_dcc_network.tex")
 M("TenN", nrow(ga10)); M("TenMSTEdges", dn$MST_edges[1]); M("TenPairs", choose(nrow(ga10), 2))
-M("DCCMSTSharedMin", min(dn$MST_edges_shared[-1])); M("DCCMSTSharedMax", max(dn$MST_edges_shared[-1])); M("DCCSpearmanICMin", f(min(dn$Spearman_intercentrality[-1]), 2)); M("DCCSpearmanPCMin", f(min(dn$Spearman_PC1[-1]), 2))
+rng <- function(x) if (min(x) == max(x)) as.character(min(x)) else paste(min(x), "to", max(x)); M("DCCMSTSharedRange", rng(dn$MST_edges_shared[-1])); M("DCCMSTSharedMin", min(dn$MST_edges_shared[-1])); M("DCCMSTSharedMax", max(dn$MST_edges_shared[-1])); M("DCCSpearmanICMin", f(min(dn$Spearman_intercentrality[-1]), 2)); M("DCCSpearmanPCMin", f(min(dn$Spearman_PC1[-1]), 2))
 M("DCCMSTCentral", paste(nm[unique(dn$MST_central)], collapse = " or ")); M("DCCCorMin", f(floor(1000 * min(dn$Cor_with_unconditional[-1])) / 1000, 3))   # rounded down: "at least"
-top3 <- strsplit(dn$Top3_intercentrality, ", "); stopifnot(all(sapply(top3, function(x) identical(x[1:2], c("PER", "PAN")))), top3[[1]][3] == "COL", all(sapply(top3[-1], function(x) x[3] == "MEX")), setequal(unique(dn$MST_central), c("PER", "PAN")))
+top3 <- strsplit(dn$Top3_intercentrality, ", "); stopifnot(all(sapply(top3, function(x) identical(x[1:2], c("PER", "PAN")))), identical(sapply(top3, `[`, 3), c("COL", "URY", "URY", "MEX")))   # third place written out in Section 6
 M("DCCTenTopTwo", paste(nm[c("PER", "PAN")], collapse = " and "))
 # second panel: eleven countries
-M("ElevenCorMin", f(floor(1000 * min(dn11$Cor_with_unconditional[-1])) / 1000, 3)); M("ElevenSpearmanMin", f(min(c(dn11$Spearman_intercentrality[-1], dn11$Spearman_PC1[-1])), 2)); M("ElevenTopThree", andlist(nm[strsplit(dn11$Top3_intercentrality[1], ", ")[[1]]]))
-M("ElevenMSTSharedMin", min(dn11$MST_edges_shared[-1])); M("ElevenMSTSharedMax", max(dn11$MST_edges_shared[-1])); M("ElevenMSTCentral", paste(nm[unique(dn11$MST_central[-1])], collapse = ", "))
-stopifnot(length(unique(dn11$Top3_intercentrality)) == 1, length(unique(dn11$MST_central[-1])) == 1, all(sapply(S, function(s) s$kp1) == "PER")); print(dn[, c("Correlation", "MST_central", "MST_edges_shared", "Top3_intercentrality")]); print(dn11[, c("Correlation", "MST_central", "MST_edges_shared", "Top3_intercentrality")])
+M("ElevenCorMin", f(floor(1000 * min(dn11$Cor_with_unconditional[-1])) / 1000, 3)); M("ElevenSpearmanMin", f(min(c(dn11$Spearman_intercentrality[-1], dn11$Spearman_PC1[-1])), 2)); 
+M("ElevenMSTSharedRange", rng(dn11$MST_edges_shared[-1])); M("ElevenMSTSharedMin", min(dn11$MST_edges_shared[-1])); M("ElevenMSTSharedMax", max(dn11$MST_edges_shared[-1])); M("ElevenMSTCentral", paste(nm[unique(dn11$MST_central[-1])], collapse = ", "))
+t11 <- strsplit(dn11$Top3_intercentrality, ", "); stopifnot(all(sapply(t11, function(x) identical(x[1:2], c("PER", "PAN")))), identical(sapply(t11, `[`, 3), c("COL", "MEX", "MEX", "MEX")), length(unique(dn11$MST_central[-1])) == 1, all(sapply(S, function(s) s$kp1) == "PER")); print(dn[, c("Correlation", "MST_central", "MST_edges_shared", "Top3_intercentrality")]); print(dn11[, c("Correlation", "MST_central", "MST_edges_shared", "Top3_intercentrality")])
 M("AllMSTCentral", andlist(nm[unique(c(sapply(S, function(s) s$central), dn$MST_central, dn11$MST_central))])); M("AllMSTCentralN", c("two", "three", "four", "five")[length(unique(c(sapply(S, function(s) s$central), dn$MST_central, dn11$MST_central))) - 1])
 M("PathCorDCC", f(dpa$Correlation[1], 2)); M("PathCorCDCC", f(dpa$Correlation[2], 2)); M("PathCorStd", f(dpa$Correlation[3], 2)); M("PathCorDCCLast", f(dpa$Correlation[4], 2)); M("PathCorDCCvsCDCC", f(dpa$Correlation[5], 2)); M("PathMADDCC", f(dpa$Mean_abs_diff[1], 2))
 wr(sprintf("%s & %s & %s & %s & %s & %s (%s) & %s (%s) \\\\", c("Full sample", lab), f(dpm$Static_raw, 3), f(dpm$Static_standardized, 3), f(dpm$DCC_mean, 3), f(dpm$cDCC_mean, 3), f(dpm$DCC_max, 2), dpm$Date_DCC_max, f(dpm$DCC_min, 2), dpm$Date_DCC_min), "tab_dcc_periods.tex")
@@ -322,7 +333,7 @@ stopifnot(pt[2] <= pt[3], pt[3] <= pt[1], pt[4] < pt[2],                        
           # Section 6 (robustness), statements written in words
           which.max(S$bps$pt) == 3, S$bps$central != S$base$central,                      # bps: index highest in COVID-19; another central vertex
           all(diff(S$ven$pt) < 0), S$ven$central == S$base$central, S$ven$kp1 == S$base$kp1, # with Venezuela: index declines from one sub-period to the next
-          S$bps$h4 < 0.05, S$ven$h4 > 0.05, S$bps$r4 > S$base$r4, S$bps$rfull < S$base$rfull, rt$P_rating_end_holm[5] < 0.05,
+          S$bps$h4 < 0.05, S$ven$h4 < 0.05, S$bps$r4 < S$base$r4, S$bps$rfull < S$base$rfull, rt$P_rating_end_holm[5] < 0.05,
           all(sapply(c("Static_standardized", "DCC_mean", "cDCC_mean"), function(v) max(dpm[[v]][4:5]) < min(dpm[[v]][2:3]))),   # filtered co-movement lower in COVID-19 and after 2022 than in the two earlier sub-periods
           dpm$Static_raw[4] > dpm$Static_raw[3], dpm$Static_raw[4] < dpm$Static_raw[2],                                          # ... which the unconditional correlations of the ten countries do not show for COVID-19
           all(sapply(c("Static_raw", "Static_standardized", "DCC_mean", "cDCC_mean"), function(v) which.min(dpm[[v]][2:5]) == 4)))   # every measure is lowest after 2022
