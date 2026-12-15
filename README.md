@@ -96,4 +96,8 @@ Switches (environment variables): `EMBI_INPUT` (workbook), `EMBI_TRANSFORMATION`
 
 `data_corrections.csv` lists the values of the workbook that the scripts replace before any computation. It holds one row: Uruguay on 23 Oct 2025, 0.41335 in the workbook (41 bps, between 69 bps on 22 Oct and 63 bps on 24 Oct), replaced by the mean of the previous and the next row of the workbook, 0.66189 (66 bps). The author decided this on 14 Dec 2026 because the value appears to be an error in the source; it could not be verified at the source. Each script checks that the workbook still holds the listed raw value, applies the rule `mean_adjacent`, and writes what it changed to `data_corrections_applied.csv` in the result folder. The workbook itself is not modified.
 
+## Author's Word version
+
+`paper/paper_revFabio_figures.docx` is the author's edited Word version of 15 Dec 2026 with 14 figures. Its text is ahead of `paper.tex`, which does not contain the author's edits. Figures added to it (all from the baseline folder): 2 `fig2_spreads_variacoes.png`, 3 `rating_history.png`, 5 `rede_parcial.png`, 7 `bootstrap_centralidade.png`, 8 `mst_periodos.png`, 9 `rolling_ranking.png`, 10 `spillover_paises.png`, 11 `fig8_fevd_heatmap.png`; the others are the six figures of the table above (4 = MST, 6 = key players, 12 = rolling windows, 13 = ratings, 14 = DCC).
+
 The Word file is a conversion: `paper.tex` remains the source. Edits made in Word are not carried back to the LaTeX file, and running `make_docx.py` again overwrites `paper.docx`.

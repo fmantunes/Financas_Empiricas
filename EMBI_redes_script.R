@@ -338,7 +338,7 @@ fig2_ncol <- min(5, n_countries); fig2_rows <- ceiling(n_countries / fig2_ncol)
 g_fig2 <- ggplot(changes_long, aes(Date, Change)) + crisis_bands(size = 2.4) + geom_hline(yintercept = 0, color = "grey75", linewidth = 0.3) +
   geom_line(color = country_palette[1], linewidth = 0.3) +
   facet_wrap(~ Country, ncol = fig2_ncol, scales = "free_y") + scale_y_continuous(labels = fmt_num, expand = band_room) +
-  labs(title = sprintf("Figure 2: daily changes in EMBI spreads (%s)", chg_unit), subtitle = "Each country on its own vertical axis",
+  labs(title = sprintf("Daily changes in EMBI spreads (%s)", chg_unit), subtitle = "Each country on its own vertical axis",
        x = NULL, y = chg_label, caption = band_note) +
   series_theme + theme(plot.title = element_text(face = "bold", size = 13), axis.text.x = element_text(size = 7), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
 ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 2.8 * fig2_ncol + 0.5, height = 2.5 * fig2_rows + 1.4, dpi = 150, bg = "white")
@@ -719,16 +719,26 @@ group_legend()
 dev.off()
 
 # MST (Kamada-Kawai layout; bootstrap reliability as edge colour)
-set.seed(42); lay_mst <- layout_with_kk(mst_full, weights = NA)
+set.seed(42); lay_mst <- norm_coords(layout_with_kk(mst_full, weights = NA))   # coordinates in [-1, 1], plotted without rescaling
 png(fig("mst_completa"), width = 2000, height = 1250, res = 160)
 par(mar = c(0.5, 0.5, 3, 0.5))
 conf_colours <- grey.colors(5, start = 0.85, end = 0.05)[cut(E(mst_full)$conf, breaks = c(-0.01, 0.2, 0.4, 0.6, 0.8, 1.01))]
-plot(mst_full, layout = lay_mst, vertex.color = group_colours[V(mst_full)$Group], vertex.frame.color = "white",
+plot(mst_full, layout = lay_mst, rescale = FALSE, xlim = c(-1.05, 1.05), ylim = c(-1.05, 1.05), vertex.color = group_colours[V(mst_full)$Group], vertex.frame.color = "white",
      vertex.size = node_size(meas_mst_full$Betweenness[match(V(mst_full)$name, meas_mst_full$Country)], 10, 22),
      vertex.label.color = "black", vertex.label.cex = 0.85, vertex.label.family = "sans",
      edge.width = 1 + 6 * (E(mst_full)$rho - min(E(mst_full)$rho)) / diff(range(E(mst_full)$rho)), edge.color = conf_colours,
-     edge.label = sprintf("%.2f", E(mst_full)$rho), edge.label.cex = 0.65, edge.label.color = "grey25", edge.label.family = "sans",
      main = sprintf("Minimum spanning tree (Mantegna), normalised tree length L = %.3f\nnode size = betweenness; label = rho; edge colour = bootstrap reliability", res_mst_full$L), cex.main = 1)
+# Correlation labels beside the links (not on them): at the midpoint of each link, moved perpendicular to it, on a white box
+edge_label_beside <- function(lay, el, lab, off = 0.075, cex = 0.8) {
+  for (k in seq_len(nrow(el))) {
+    p1 <- lay[el[k, 1], ]; p2 <- lay[el[k, 2], ]; m <- (p1 + p2) / 2; d <- p2 - p1
+    nv <- c(-d[2], d[1]) / sqrt(sum(d^2)); if (nv[2] < 0 || (abs(nv[2]) < 1e-9 && nv[1] < 0)) nv <- -nv   # always above (or left of) the link
+    pos <- m + off * nv; w <- strwidth(lab[k], cex = cex) * 0.6 + 0.012; h <- strheight(lab[k], cex = cex) * 0.6 + 0.012
+    rect(pos[1] - w, pos[2] - h, pos[1] + w, pos[2] + h, col = "white", border = "grey75", lwd = 0.6)
+    text(pos[1], pos[2], lab[k], cex = cex, col = "grey15", family = "sans")
+  }
+}
+edge_label_beside(lay_mst, as_edgelist(mst_full, names = FALSE), sprintf("%.2f", E(mst_full)$rho))
 group_legend()
 legend("bottomright", legend = c("0-0.2", "0.2-0.4", "0.4-0.6", "0.6-0.8", "0.8-1"), col = grey.colors(5, start = 0.85, end = 0.05), lwd = 4, bty = "n",
        title = "Reliability")
@@ -895,17 +905,23 @@ cat("\nTop 5 by period:\n"); print(as.data.frame(top5))
 
 # Figure: MST by period (circular layout by group, fixed)
 circ_order <- match(country_order, countries)
-png(fig("mst_periodos"), width = 800 * length(periods), height = 1000, res = 95)
-par(mfrow = c(1, length(periods)), mar = c(0.5, 0.5, 3, 0.5))
+# two panels per row, so that each panel remains legible at the width of a journal page
+mst_cols <- min(2, length(periods)); mst_rows <- ceiling(length(periods) / mst_cols)
+png(fig("mst_periodos"), width = 1000 * mst_cols, height = 1000 * mst_rows + 120, res = 150)
+par(mfrow = c(mst_rows, mst_cols), mar = c(0.5, 0.5, 3.2, 0.5), oma = c(2.2, 0, 0, 0))
 for (k in periods) {
   tree <- boot_per[[k]]$mst; lay <- layout_in_circle(tree, order = match(country_order, V(tree)$name))
   degk <- degree(tree)
   plot(tree, layout = lay, vertex.color = group_colours[V(tree)$Group], vertex.frame.color = "white", vertex.size = 8 + 2.5 * degk,
-       vertex.label.color = "black", vertex.label.cex = 1.45, vertex.label.family = "sans",
+       vertex.label.color = "black", vertex.label.cex = 0.95, vertex.label.family = "sans",
        edge.width = pmax(0.6, 1 + 6 * (E(tree)$rho - 0.3) / 0.6), edge.color = adjustcolor(ifelse(group_of[as_edgelist(tree)[, 1]] == group_of[as_edgelist(tree)[, 2]], "grey30", "#8e44ad"), 0.75),
        main = sprintf("%s (%d %s)\nL = %.3f | %s = %.2f | %s: %s", period_labels[k], res_per$Days[res_per$Period == k], "days",
-                      res_per$L[res_per$Period == k], "mean layer", res_per$Layer[res_per$Period == k], "central", res_per$Central[res_per$Period == k]), cex.main = 1.5)
+                      res_per$L[res_per$Period == k], "mean layer", res_per$Layer[res_per$Period == k], "central", res_per$Central[res_per$Period == k]), cex.main = 1)
 }
+par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE); plot.new()
+legend("bottom", horiz = TRUE, bty = "n", cex = 0.9, inset = 0.005,
+       legend = c(names(plot_colours), "link within a group", "link between groups", "node size = degree; width = rho"),
+       pch = c(21, 21, NA, NA, NA), pt.bg = c(plot_colours, NA, NA, NA), pt.cex = 1.6, lwd = c(NA, NA, 3, 3, NA), col = c("black", "black", adjustcolor("grey30", 0.75), adjustcolor("#8e44ad", 0.75), NA))
 dev.off()
 
 # Figure: eigenvector centrality and strength in the partial network by period (slope chart)
@@ -1250,7 +1266,7 @@ fevd_subtitle <- function(Th, extra = "") sprintf("%s, %d-day horizon; total spi
                                              var_label(p_var), var_H, mean(100 - diag(Th)), extra)
 keep8 <- setdiff(countries, fig8_exclude)
 fevd_fig8 <- if (length(fig8_exclude) > 0) fevd_of(R_all[, keep8, drop = FALSE], p_var, Z_vix) else fevd$Full
-g_fig8 <- fig_fevd(fevd_fig8, "Figure 8: Generalized FEVD Matrix",
+g_fig8 <- fig_fevd(fevd_fig8, "Generalized FEVD matrix",
                    fevd_subtitle(fevd_fig8, if (length(fig8_exclude) > 0) sprintf("; system without %s", paste(fig8_exclude, collapse = " and ")) else ""))
 ggsave(fig("fig8_fevd_heatmap"), g_fig8, width = 13, height = 9, dpi = 150, bg = "white")
 # When Figure 8 leaves countries out, the matrix with all countries (basis of the group tables) is saved as well
@@ -1419,16 +1435,21 @@ rating_df <- with_group(rating_country %>% mutate(Facet = factor(rating_facets[S
 grade_breaks <- seq(2, 20, by = 3)                                     # C, CCC, B, BB, BBB, A, AA
 g_rating <- ggplot(rating_df, aes(Rating_score, IC_rank, color = Group)) +
   geom_segment(aes(x = Rating_min_score, xend = Rating_max_score, yend = IC_rank), linewidth = 0.5, alpha = 0.55, show.legend = FALSE) + geom_point(size = 2.6) +
-  geom_text_repel(aes(label = Country), color = "grey20", size = 3, seed = 1, max.overlaps = Inf, min.segment.length = 0.3, segment.color = "grey70", show.legend = FALSE) +
-  facet_wrap(~ Facet, nrow = if (length(samples) > 5) 2 else 1) +
-  scale_x_continuous(breaks = grade_breaks, labels = rating_scale[23 - grade_breaks], expand = expansion(mult = 0.12)) +
+  # one country per rank row, so a label beside its point never meets another label (to the left for the best-rated countries),
+  # placed beyond the end of the rating bar, so that it hides neither the point nor the bar
+  geom_text(aes(label = Country, hjust = ifelse(Rating_score > 16, 1, 0), x = ifelse(Rating_score > 16, pmin(Rating_min_score, Rating_score) - 0.45, pmax(Rating_max_score, Rating_score) + 0.45)), color = "grey20", size = 3.4, show.legend = FALSE) +
+  facet_wrap(~ Facet, ncol = 2, scales = "free_x") +   # free_x only to draw the rating axis under every panel; the limits below are common to all panels
+  scale_x_continuous(breaks = grade_breaks, labels = rating_scale[23 - grade_breaks], limits = range(c(rating_country$Rating_min_score, rating_country$Rating_max_score, grade_breaks)), expand = expansion(mult = 0.06)) +
   scale_y_reverse(breaks = seq_along(rated), expand = expansion(mult = 0.08)) + scale_color_manual(values = plot_colours, name = NULL) +
   labs(title = "Intercentrality rank and sovereign credit rating",
        subtitle = "Intercentrality (Ballester et al., 2006) in the partial-correlation network of each sample; rank correlation with a permutation p-value",
        x = "S&P long-term foreign-currency rating, time-weighted mean over the sample (bar: lowest to highest rating held)", y = "Intercentrality rank (1 = most central)",
        caption = sprintf("Full S&P rating history in %s (S&P Sovereign Ratings History to June 2021; Trading Economics, countryeconomy and press releases after). SD/D scored %g.", basename(ratings_file), rating_sd_score)) +
-  base_theme + theme(panel.grid.minor = element_blank(), plot.subtitle = element_text(size = 9, color = "grey35"), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
-ggsave(fig("intercentrality_rating"), g_rating, width = 3.3 * min(5, length(samples)) + 0.5, height = if (length(samples) > 5) 9 else 5.4, dpi = 150, bg = "white")
+  base_theme + theme(panel.grid.minor = element_blank(), plot.subtitle = element_text(size = 9, color = "grey35"), plot.caption = element_text(size = 9, color = "grey35", hjust = 0),
+                     strip.text = element_text(size = 11), axis.text = element_text(size = 10),
+                     legend.position = if (length(samples) %% 2 == 1) c(0.75, 0.15) else "bottom", legend.text = element_text(size = 11))
+# two panels per row (the legend fills the free cell when the number of samples is odd)
+ggsave(fig("intercentrality_rating"), g_rating, width = 10, height = 3.6 * ceiling(length(samples) / 2) + 1.4, dpi = 150, bg = "white")
 
 # --- Figure: rating history of each country (step function of the score) ---
 hist_df <- with_group(bind_rows(lapply(rated, function(cc) tibble(Date = dates, Country = cc, Score = score_daily[, cc]))) %>% mutate(Group = group_of[Country]))
