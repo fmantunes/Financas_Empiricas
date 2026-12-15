@@ -56,6 +56,7 @@ M("MaxChangeURY", f(dc$Change_max[dc$Country == "URY"], 1)); M("MaxChangeDateURY
 dcv <- rd(ven_dir, "descritivas_paises.csv"); vr <- dcv[dcv$Country == "VEN", ]   # Venezuela: only in the robustness run
 M("LevelMaxVEN", fi(round(vr$Level_max))); M("LevelMeanVEN", fi(round(vr$Level_mean))); M("LevelMedianVEN", fi(round(vr$Level_median))); M("KurtVEN", f(vr$Change_kurtosis, 0)); M("SdChangeVEN", f(vr$Change_sd, 1)); M("MinChangeVEN", tm(vr$Change_min, 1)); M("MaxChangeVEN", f(vr$Change_max, 1))
 M("LevelMaxOthers", fi(round(max(dc$Level_max)))); M("LevelMaxOthersCountry", nm[dc$Country[which.max(dc$Level_max)]])
+M("LevelGapVEN", fi(round(vr$Level_max) - round(max(dc$Level_max))))   # Section 3.1: distance between the maximum of Venezuela and the highest maximum of the other countries
 
 # Spread levels (basis points) around the six discontinuities, read from the source workbook
 xl <- as.data.frame(readxl::read_excel(file.path(root, "EMBIGD_VIX_2026-dez-10.xlsx"))); xl$Date <- as.Date(xl$Date)

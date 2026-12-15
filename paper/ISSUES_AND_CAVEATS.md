@@ -79,11 +79,11 @@ Status on 14 Dec 2026, after the correction of the Uruguayan value (section 0) a
 - **Not uploaded, checked on open-access copies:** Onnela et al. (2003, Physical Review E), Blondel et al. (2008), Holm (1979).
 - **Restored on 13 Dec, checked only at abstract level** through a web reader that returns short quotations: Allen and Gale (2000, copy of the JPE article), Arellano (2008, working-paper version of July 2007), Bae, Karolyi and Stulz (2003, NBER abstract), González-Rozada and Levy Yeyati (2008, published abstract), Mauro, Sussman and Yafeh (2002, published abstract). The sentences in the paper use only what those abstracts state. **DECISION:** upload the publisher PDFs for a full-text check, or ask for these five to be removed.
 - Dungey et al. (2005) was checked on the working-paper version.
-- The claim that key-player measures have not been applied to Latin American sovereign spreads is written "to our knowledge" and rests only on the literature in the project folder.
+- The claim that key-player measures have not been applied to Latin American sovereign spreads is written "to the best of our knowledge" and rests only on the literature in the project folder.
 
 ## 7. Paper and repository
 
-- The author field is blank and the title was changed from the old paper. Both are the author's to set.
+- The author field is blank. Title set by the author on 15 Dec 2026: "Networks, Spillovers and Key Players in Latin American Sovereign Bond Spreads".
 - The old paper's text was replaced; its 12-series system ending in August 2026 is not used.
 - Figures are the PNG files written by `EMBI_redes_script.R` and carry their own embedded titles. A journal will want them without titles.
 - `EMBI_redes_script.R` still runs 12 countries by default. The baseline needs `EMBI_EXCLUDE=VEN EMBI_OUT_SUFFIX=_noVEN`. **DECISION:** the default can be changed to exclude Venezuela.
@@ -91,3 +91,17 @@ Status on 14 Dec 2026, after the correction of the Uruguayan value (section 0) a
 - `EMBI_dcc_robustness.R` now fits an AR(1) mean by default and writes to `dcc/`; `EMBI_GARCH_MEAN=const` gives the constant-mean version in `dcc_const/`. `EMBI_redes_script.R` has a new switch `EMBI_BOOT_BLOCK` (default 20).
 - The default `input_file` in both scripts is still a local Windows path; set `EMBI_INPUT` elsewhere.
 - Both scripts now read `data_corrections.csv` from the folder of the workbook and stop if it is missing (set `EMBI_CORRECTIONS=none` to run on the data as delivered, or give its path in `EMBI_CORRECTIONS`). When running on another computer, copy `data_corrections.csv` next to the workbook. `resultados_EMBIGD_VIX/` was not rerun and still uses the uncorrected value.
+
+## 8. Author's Word edits of 15 Dec 2026 (carried into paper.tex)
+
+All edits of `paper revFabio20h11.docx` were carried into `paper.tex`, with the numbers kept as generated macros. Changes made while porting, each to keep a statement true or a reference correct:
+
+- "No other observation is removed or adjusted" contradicts the Uruguay replacement; the earlier sentence (no other observation removed, one value replaced, Section 3.2) was kept.
+- "All countries have EMBIGD and VIX observations on every date": the VIX has no quote on 4 of the dates kept (last value carried forward). The sentence now says so.
+- Findings (iii): the post-GFC sub-period is 2009-2020 (it ends on 10 March 2020), not 2009-2019.
+- "KKP-Neg" is "KPP-Neg" in Borgatti (2006).
+- Venezuela: the gap to the highest other spread is written as the generated number (58,460 bps) instead of "almost 60 thousand".
+- "Ahmed, 2023" is cited in the first sentence of the introduction but has no reference entry and no file in the project folder. It is left out until the author supplies the reference. **DECISION.**
+- BCU report: verified on the BCU site (15 Dec 2026). Page 3 states that between September and November 2025 Uruguay's sovereign risk stayed between 60 and 75 bps by the EMBI+ (mean 70 bps). Title corrected to "Reporte del Sistema Financiero, 3er trimestre 2025" (the Word text had "tercer trimester"); access date written as 15 December 2026 (the Word reference had 2025). The footnote that repeated the reference was dropped because the citation now points to the reference list.
+- Small fixes: "the country's" (was "countries'"), "verify them", "41-basis-point", "Our data set has", "we use", "it is used as such"; "Great Financial Crisis" written "global financial crisis" as defined in the introduction and figure notes.
+- The author deleted the limitations paragraphs of Section 7 and the Conclusion. The section keeps the heading "Discussion and Limitations" with one limitation (countries without EMBIGD data since 2007). The deleted limitations (identification of contagion, the VIX as the only global control, the dependence of the post-2022 rating result on the Uruguay correction, statistical assumptions, sub-period choices, mean dependence) remain listed in sections 1 to 6 of this file. **DECISION:** a referee at a high-quality journal will look for them.

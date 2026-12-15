@@ -334,14 +334,14 @@ ggsave(fig("fig1_spreads_niveis"), g_fig1, width = 11, height = 4 * length(panel
 # in the order of the dictionary, each on its own vertical axis because volatilities differ by orders of magnitude.
 changes_long <- spread_changes %>% pivot_longer(-Date, names_to = "Country", values_to = "Change") %>%
   mutate(Country = factor(dictionary$Name[match(Country, dictionary$Code)], levels = dictionary$Name))
-fig2_ncol <- min(5, n_countries); fig2_rows <- ceiling(n_countries / fig2_ncol)
+fig2_ncol <- min(3, n_countries); fig2_rows <- ceiling(n_countries / fig2_ncol)   # three panels per row, so that each panel is large on a printed page
 g_fig2 <- ggplot(changes_long, aes(Date, Change)) + crisis_bands(size = 2.4) + geom_hline(yintercept = 0, color = "grey75", linewidth = 0.3) +
   geom_line(color = country_palette[1], linewidth = 0.3) +
   facet_wrap(~ Country, ncol = fig2_ncol, scales = "free_y") + scale_y_continuous(labels = fmt_num, expand = band_room) +
   labs(title = sprintf("Daily changes in EMBI spreads (%s)", chg_unit), subtitle = "Each country on its own vertical axis",
        x = NULL, y = chg_label, caption = band_note) +
-  series_theme + theme(plot.title = element_text(face = "bold", size = 13), axis.text.x = element_text(size = 7), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
-ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 2.8 * fig2_ncol + 0.5, height = 2.5 * fig2_rows + 1.4, dpi = 150, bg = "white")
+  series_theme + theme(plot.title = element_text(face = "bold", size = 13), strip.text = element_text(size = 11), axis.text = element_text(size = 9), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
+ggsave(fig("fig2_spreads_variacoes"), g_fig2, width = 3.2 * fig2_ncol + 0.6, height = 2.4 * fig2_rows + 1.4, dpi = 150, bg = "white")
 
 # Drop from every network the countries whose series does not vary (zero standard deviation)
 # in at least one period, and report which ones were removed.
@@ -1451,15 +1451,17 @@ g_rating <- ggplot(rating_df, aes(Rating_score, IC_rank, color = Group)) +
 # two panels per row (the legend fills the free cell when the number of samples is odd)
 ggsave(fig("intercentrality_rating"), g_rating, width = 10, height = 3.6 * ceiling(length(samples) / 2) + 1.4, dpi = 150, bg = "white")
 
-# --- Figure: rating history of each country (step function of the score) ---
+# --- Figure: rating history of each country (step function of the score), three panels per row ---
+rhist_ncol <- min(3, length(rated))
 hist_df <- with_group(bind_rows(lapply(rated, function(cc) tibble(Date = dates, Country = cc, Score = score_daily[, cc]))) %>% mutate(Group = group_of[Country]))
 g_rhist <- ggplot(hist_df, aes(Date, Score, color = Group)) + crisis_bands() + geom_step(linewidth = 0.7) + cut_lines() +
   geom_hline(yintercept = 12.5, linetype = "dotted", color = "grey40") +
-  facet_wrap(~ Country, ncol = 5) + scale_color_manual(values = plot_colours, name = NULL) +
+  facet_wrap(~ Country, ncol = rhist_ncol) + scale_color_manual(values = plot_colours, name = NULL) +
   scale_y_continuous(breaks = c(rating_sd_score, grade_breaks[-1]), labels = c("SD", rating_scale[23 - grade_breaks[-1]]), expand = band_room) +
   labs(title = "S&P long-term foreign-currency sovereign rating", subtitle = "Dotted line: investment-grade threshold (BBB-/BB+)",
-       x = NULL, y = NULL, caption = band_note) + base_theme + theme(panel.grid.minor = element_blank(), plot.caption = element_text(size = 9, color = "grey35", hjust = 0))
-ggsave(fig("rating_history"), g_rhist, width = 13, height = 6.5, dpi = 150, bg = "white")
+       x = NULL, y = NULL, caption = band_note) + base_theme + theme(panel.grid.minor = element_blank(), plot.caption = element_text(size = 9, color = "grey35", hjust = 0),
+                                                          strip.text = element_text(size = 11), axis.text = element_text(size = 9), legend.text = element_text(size = 11))
+ggsave(fig("rating_history"), g_rhist, width = 3.2 * rhist_ncol + 0.8, height = 2.3 * ceiling(length(rated) / rhist_ncol) + 1.8, dpi = 150, bg = "white")
 
 # ------------------------------------------------------------
 # 13. Export
